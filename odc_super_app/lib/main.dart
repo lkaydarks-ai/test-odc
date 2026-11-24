@@ -953,11 +953,14 @@ class BanniereCarrousel extends StatefulWidget {
 class _BanniereCarrouselState extends State<BanniereCarrousel> {
   // Liste ordonnée des visuels de promotion du campus stockés dans les assets
   static const List<String> _images = [
+    'assets/images/banner_novembre_1.jpeg',
     'assets/images/banner_student.jpeg',
     'assets/images/banner_student_3.jpeg',
+    'assets/images/banner_novembre_3.jpeg',
     'assets/images/banner_student_2.jpeg',
     'assets/images/banner_student_1.jpeg',
     'assets/images/banner_student_4.jpeg',
+    'assets/images/banner_novembre_2.jpeg',
   ];
 
   int _indexCourant = 0;
