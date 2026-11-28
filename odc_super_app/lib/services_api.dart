@@ -113,4 +113,48 @@ class ServicesApi {
       return null;
     }
   }
+
+  /// Récupère la liste dynamique des URLs des bannières configurées pour le carrousel d'accueil.
+  /// 
+  /// Explication pour débutant :
+  /// 1. On interroge l'endpoint GET /configurations/app.banners sur le backend NestJS.
+  /// 2. Si le serveur répond 200, on décode le corps JSON et on extrait data['value']['images'].
+  /// 3. En cas de problème (serveur éteint, timeout de 5 secondes, erreur 404 si aucune bannière
+  ///    n'a encore été enregistrée, ou format inattendu), on renvoie une liste vide [].
+  /// Cela garantit que l'application ne plantera jamais et pourra basculer sur ses images locales par défaut.
+  Future<List<String>> fetchBanners() async {
+    try {
+      final uri = Uri.tryParse('$apiBaseUrl/configurations/app.banners');
+      if (uri == null) return [];
+
+      final response = await http
+          .get(uri)
+          .timeout(const Duration(seconds: 5));
+
+      // Si le code HTTP est différent de 200 (ex: 404 si la config n'existe pas encore, 500, etc.)
+      if (response.statusCode != 200) {
+        return [];
+      }
+
+      final dynamic data = json.decode(response.body);
+
+      // On vérifie que la structure reçue correspond bien à { value: { images: [...] } }
+      if (data is Map<String, dynamic> &&
+          data['value'] is Map<String, dynamic>) {
+        final dynamic images = (data['value'] as Map<String, dynamic>)['images'];
+        if (images is List) {
+          // On convertit chaque élément en String et on filtre les entrées vides
+          return images
+              .map((item) => item.toString().trim())
+              .where((url) => url.isNotEmpty)
+              .toList();
+        }
+      }
+
+      return [];
+    } catch (_) {
+      // Sécurité : toute exception (timeout, absence de connexion, JSON invalide) renvoie une liste vide
+      return [];
+    }
+  }
 }

@@ -1,445 +1,333 @@
 // src/App.jsx
-// ==============================================================================
-// BACK OFFICE ODC CAMPUS - GESTION DES SERVICES & TROMBINOSCOPE
-// Application d'administration moderne, fluide et sécurisée (CRUD complet)
-// Développé avec React, Axios et CSS natif haute performance.
-// ==============================================================================
-
 import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
+import { useAuth } from 'react-oidc-context';
+import LoginPage from './pages/LoginPage';
+import MemberForm from './MemberForm';
 import './App.css';
 
-// Constantes de configuration de l'API Backend NestJS (surchargeable via variable d'environnement Vite)
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
 const SERVICES_ENDPOINT = `${API_BASE_URL}/configurations/app.services`;
 const UPLOAD_ENDPOINT = `${API_BASE_URL}/uploads`;
-
-// Clé de persistance pour l'historique local de la galerie d'images
+const MEMBERS_ENDPOINT = `${API_BASE_URL}/members`;
 const STORAGE_KEY_GALLERY = 'odc_campus_trombinoscope_gallery';
 
-function App() {
-  // ----------------------------------------------------------------------------
-  // ÉTATS GLOBAUX : SERVICES & CRUD
-  // ----------------------------------------------------------------------------
+// ============================================================================
+// COMPOSANT RACINE : Gère uniquement l'authentification
+// ============================================================================
+export default function App() {
+  const auth = useAuth();
+
+  // Affiche un écran de chargement pendant l'initialisation de la session OIDC
+  if (auth.isLoading) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', backgroundColor: '#121212', color: '#FF7900', fontSize: '20px' }}>
+        Connexion en cours...
+      </div>
+    );
+  }
+
+  // Si l'utilisateur n'est pas connecté, on affiche la page de login
+  if (!auth.isAuthenticated) {
+    return <LoginPage />;
+  }
+
+  // Si connecté, on rend le dashboard (dans un composant séparé)
+  return <AuthenticatedDashboard auth={auth} />;
+}
+
+// ============================================================================
+// COMPOSANT PROTÉGÉ : Contient tout le dashboard et ses hooks
+// ============================================================================
+function AuthenticatedDashboard({ auth }) {
+  // --- Tous les états du dashboard ---
+  const [activeTab, setActiveTab] = useState('dashboard');
   const [services, setServices] = useState([]);
   const [chargementServices, setChargementServices] = useState(true);
   const [nouveauService, setNouveauService] = useState({ name: '', url: '' });
   const [envoiAjout, setEnvoiAjout] = useState(false);
-
-  // Recherche / Filtrage dans la liste des services
-  const [recherche, setRecherche] = useState('');
-
-  // États pour les modales (Modification & Suppression)
-  const [serviceEnEdition, setServiceEnEdition] = useState(null); // { index, name, url }
-  const [serviceASupprimer, setServiceASupprimer] = useState(null); // { index, name }
+  const [rechercheService, setRechercheService] = useState('');
+  const [serviceEnEdition, setServiceEnEdition] = useState(null);
+  const [serviceASupprimer, setServiceASupprimer] = useState(null);
   const [chargementModal, setChargementModal] = useState(false);
-
-  // ----------------------------------------------------------------------------
-  // ÉTATS GLOBAUX : TROMBINOSCOPE & UPLOAD
-  // ----------------------------------------------------------------------------
+  const [membres, setMembres] = useState([]);
+  const [chargementMembres, setChargementMembres] = useState(false);
+  const [rechercheMembre, setRechercheMembre] = useState('');
+  const [editingMember, setEditingMember] = useState(null);
   const [fichierImage, setFichierImage] = useState(null);
   const [apercuLocal, setApercuLocal] = useState(null);
   const [envoiUpload, setEnvoiUpload] = useState(false);
   const [galerie, setGalerie] = useState(() => {
-    // Récupérer l'historique des images sauvegardées localement au chargement
     try {
       const saved = localStorage.getItem(STORAGE_KEY_GALLERY);
       return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
+    } catch { return []; }
   });
   const [urlCopiee, setUrlCopiee] = useState(null);
   const [glissementFichier, setGlissementFichier] = useState(false);
   const inputFichierRef = useRef(null);
-
-  // ----------------------------------------------------------------------------
-  // ÉTATS D'INTERFACE & FEEDBACK (TOASTS & SANTÉ API)
-  // ----------------------------------------------------------------------------
   const [toasts, setToasts] = useState([]);
-  const [statutApi, setStatutApi] = useState('verification'); // 'connecte' | 'erreur' | 'verification'
-  const [ongletActif, setOngletActif] = useState('tous'); // 'tous' | 'services' | 'trombinoscope'
+  const [statutApi, setStatutApi] = useState('verification');
 
-  // Sauvegarder la galerie dans le localStorage dès qu'elle change
+  // --- Intercepteur Axios : ajoute le token OIDC à chaque requête ---
+  useEffect(() => {
+    const interceptor = axios.interceptors.request.use((config) => {
+      if (auth.user?.access_token) {
+        config.headers.Authorization = `Bearer ${auth.user.access_token}`;
+      }
+      return config;
+    });
+    // Nettoyage : on retire l'intercepteur quand le composant est démonté
+    return () => axios.interceptors.request.eject(interceptor);
+  }, [auth.user]);
+
+  // --- Sauvegarde de la galerie dans localStorage ---
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY_GALLERY, JSON.stringify(galerie));
     } catch (e) {
-      console.warn("Impossible d'enregistrer la galerie dans le localStorage", e);
+      console.warn("Impossible d'enregistrer la galerie", e);
     }
   }, [galerie]);
 
-  // ----------------------------------------------------------------------------
-  // GESTIONNAIRE DE NOTIFICATIONS TOAST
-  // ----------------------------------------------------------------------------
+  // --- Toasts ---
   const ajouterToast = useCallback((message, type = 'succes') => {
     const id = Date.now() + Math.random();
-    setToasts((precedents) => [...precedents, { id, message, type }]);
-
-    // Disparition automatique après 3.8 secondes
+    setToasts((prec) => [...prec, { id, message, type }]);
     setTimeout(() => {
-      setToasts((precedents) => precedents.filter((t) => t.id !== id));
+      setToasts((prec) => prec.filter((t) => t.id !== id));
     }, 3800);
   }, []);
 
-  const fermerToast = (id) => {
-    setToasts((precedents) => precedents.filter((t) => t.id !== id));
-  };
+  const fermerToast = (id) => setToasts((prec) => prec.filter((t) => t.id !== id));
 
-  // ----------------------------------------------------------------------------
-  // CHARGEMENT DE LA LISTE DES SERVICES (READ)
-  // ----------------------------------------------------------------------------
+  // --- Chargement des données ---
   const chargerServices = useCallback(async (silencieux = false) => {
     if (!silencieux) setChargementServices(true);
     try {
       const response = await axios.get(SERVICES_ENDPOINT);
-      // Le backend NestJS stocke la liste dans response.data.value.services
       const liste = response.data?.value?.services || [];
       setServices(liste);
       setStatutApi('connecte');
     } catch (error) {
-      console.error('Erreur lors du chargement des services :', error);
+      console.error('Erreur services :', error);
       setStatutApi('erreur');
-      if (!silencieux) {
-        ajouterToast('Erreur de connexion avec le serveur backend (Port 3000)', 'erreur');
-      }
+      if (!silencieux) ajouterToast('Erreur de connexion backend', 'erreur');
     } finally {
       if (!silencieux) setChargementServices(false);
     }
   }, [ajouterToast]);
 
+  const chargerMembres = useCallback(async () => {
+    setChargementMembres(true);
+    try {
+      const response = await axios.get(MEMBERS_ENDPOINT);
+      setMembres(response.data || []);
+      setStatutApi('connecte');
+    } catch (error) {
+      console.error('Erreur membres :', error);
+    } finally {
+      setChargementMembres(false);
+    }
+  }, []);
+
   useEffect(() => {
     chargerServices();
-  }, [chargerServices]);
+    chargerMembres();
+  }, [chargerServices, chargerMembres]);
 
-  // ----------------------------------------------------------------------------
-  // AJOUT D'UN NOUVEAU SERVICE (CREATE)
-  // ----------------------------------------------------------------------------
+  // --- Suppression d'un membre ---
+  const handleDelete = async (id) => {
+    if (!window.confirm('Supprimer ce membre ?')) return;
+    try {
+      await axios.delete(`${MEMBERS_ENDPOINT}/${id}`);
+      ajouterToast('Membre supprimé', 'info');
+      chargerMembres();
+    } catch (error) {
+      console.error(error);
+      ajouterToast('Erreur de suppression', 'erreur');
+    }
+  };
+
+  // --- Fonctions Services (ajout, modification, suppression) ---
   const handleAjouterService = async (e) => {
     e.preventDefault();
     const nom = nouveauService.name.trim();
     let url = nouveauService.url.trim();
-
-    if (!nom || !url) {
-      ajouterToast('Veuillez remplir le nom et l’URL du service', 'attention');
-      return;
-    }
-
-    // Ajout automatique du protocole https:// si omis pour une URL valide
-    if (!/^https?:\/\//i.test(url)) {
-      url = `https://${url}`;
-    }
-
+    if (!nom || !url) { ajouterToast('Remplissez nom et URL', 'attention'); return; }
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    const servicesMaj = [...services, { name: nom, url }];
     setEnvoiAjout(true);
-    const nouvelleListe = [...services, { name: nom, url }];
-
     try {
-      await axios.patch(SERVICES_ENDPOINT, {
-        value: { services: nouvelleListe },
-      });
-      setServices(nouvelleListe);
+      await axios.patch(SERVICES_ENDPOINT, { value: { services: servicesMaj } });
+      setServices(servicesMaj);
       setNouveauService({ name: '', url: '' });
-      setStatutApi('connecte');
-      ajouterToast(`Service « ${nom} » ajouté avec succès !`, 'succes');
+      ajouterToast(`Service "${nom}" ajouté`, 'succes');
     } catch (error) {
-      console.error("Erreur lors de l'ajout du service :", error);
-      ajouterToast("Échec de l'enregistrement du service sur le serveur", 'erreur');
+      console.error(error);
+      ajouterToast('Erreur ajout service', 'erreur');
     } finally {
       setEnvoiAjout(false);
     }
   };
 
-  // ----------------------------------------------------------------------------
-  // MODIFICATION D'UN SERVICE (UPDATE)
-  // ----------------------------------------------------------------------------
-  const ouvrirModalEdition = (index) => {
-    const service = services[index];
-    if (service) {
-      setServiceEnEdition({ index, name: service.name, url: service.url });
-    }
-  };
+  const ouvrirModalEdition = (index, service) => setServiceEnEdition({ index, ...service });
+  const fermerModalEdition = () => { if (!chargementModal) setServiceEnEdition(null); };
 
-  const fermerModalEdition = () => {
-    if (!chargementModal) setServiceEnEdition(null);
-  };
-
-  const handleSauvegarderEdition = async (e) => {
+  const handleModifierService = async (e) => {
     e.preventDefault();
     if (!serviceEnEdition) return;
-
     const nom = serviceEnEdition.name.trim();
     let url = serviceEnEdition.url.trim();
-
-    if (!nom || !url) {
-      ajouterToast('Le nom et l’URL ne peuvent pas être vides', 'attention');
-      return;
-    }
-
-    if (!/^https?:\/\//i.test(url)) {
-      url = `https://${url}`;
-    }
-
+    if (!nom || !url) return;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
     setChargementModal(true);
-    const nouvelleListe = [...services];
-    nouvelleListe[serviceEnEdition.index] = { name: nom, url };
-
+    const servicesMaj = [...services];
+    servicesMaj[serviceEnEdition.index] = { name: nom, url };
     try {
-      await axios.patch(SERVICES_ENDPOINT, {
-        value: { services: nouvelleListe },
-      });
-      setServices(nouvelleListe);
-      setServiceEnEdition(null);
-      setStatutApi('connecte');
-      ajouterToast(`Service « ${nom} » mis à jour avec succès !`, 'succes');
+      await axios.patch(SERVICES_ENDPOINT, { value: { services: servicesMaj } });
+      setServices(servicesMaj);
+      fermerModalEdition();
+      ajouterToast('Service modifié', 'succes');
     } catch (error) {
-      console.error('Erreur lors de la modification :', error);
-      ajouterToast('Erreur lors de la mise à jour du service', 'erreur');
+      console.error(error);
+      ajouterToast('Erreur modification', 'erreur');
     } finally {
       setChargementModal(false);
     }
   };
 
-  // ----------------------------------------------------------------------------
-  // SUPPRESSION D'UN SERVICE (DELETE)
-  // ----------------------------------------------------------------------------
-  const demanderSuppression = (index) => {
-    const service = services[index];
-    if (service) {
-      setServiceASupprimer({ index, name: service.name });
-    }
-  };
-
-  const fermerModalSuppression = () => {
-    if (!chargementModal) setServiceASupprimer(null);
-  };
+  const ouvrirModalSuppression = (index, service) => setServiceASupprimer({ index, ...service });
+  const fermerModalSuppression = () => { if (!chargementModal) setServiceASupprimer(null); };
 
   const handleConfirmerSuppression = async () => {
     if (!serviceASupprimer) return;
-
     setChargementModal(true);
-    const nomSupprime = serviceASupprimer.name;
-    const nouvelleListe = services.filter((_, idx) => idx !== serviceASupprimer.index);
-
+    const servicesMaj = services.filter((_, i) => i !== serviceASupprimer.index);
     try {
-      await axios.patch(SERVICES_ENDPOINT, {
-        value: { services: nouvelleListe },
-      });
-      setServices(nouvelleListe);
-      setServiceASupprimer(null);
-      setStatutApi('connecte');
-      ajouterToast(`Service « ${nomSupprime} » supprimé de la liste`, 'succes');
+      await axios.patch(SERVICES_ENDPOINT, { value: { services: servicesMaj } });
+      setServices(servicesMaj);
+      fermerModalSuppression();
+      ajouterToast('Service supprimé', 'info');
     } catch (error) {
-      console.error('Erreur lors de la suppression :', error);
-      ajouterToast('Erreur lors de la suppression du service', 'erreur');
+      console.error(error);
+      ajouterToast('Erreur suppression', 'erreur');
     } finally {
       setChargementModal(false);
     }
   };
 
-  // ----------------------------------------------------------------------------
-  // GESTION DU TROMBINOSCOPE : SÉLECTION & APERÇU LOCAL
-  // ----------------------------------------------------------------------------
-  const handleSelectionFichier = (file) => {
-    if (!file) return;
-
-    // Vérification du type MIME (images uniquement)
-    if (!file.type.startsWith('image/')) {
-      ajouterToast('Veuillez sélectionner un fichier image valide (JPG, PNG, WebP...)', 'attention');
-      return;
-    }
-
-    setFichierImage(file);
-    // Création d'une URL de prévisualisation locale dans le navigateur
-    const previewUrl = URL.createObjectURL(file);
-    setApercuLocal(previewUrl);
+  // --- Upload d'images ---
+  const handleSelectionFichier = (fichier) => {
+    if (!fichier) return;
+    if (!fichier.type.startsWith('image/')) { ajouterToast('Format non supporté', 'erreur'); return; }
+    if (fichier.size > 10 * 1024 * 1024) { ajouterToast('Image trop volumineuse', 'attention'); return; }
+    setFichierImage(fichier);
+    const reader = new FileReader();
+    reader.onload = (e) => setApercuLocal(e.target.result);
+    reader.readAsDataURL(fichier);
   };
 
-  const declencherSelecteurFichier = () => {
-    if (inputFichierRef.current) {
-      inputFichierRef.current.click();
-    }
-  };
+  const handleDragOver = (e) => { e.preventDefault(); setGlissementFichier(true); };
+  const handleDragLeave = (e) => { e.preventDefault(); setGlissementFichier(false); };
+  const handleDrop = (e) => { e.preventDefault(); setGlissementFichier(false); if (e.dataTransfer.files?.length) handleSelectionFichier(e.dataTransfer.files[0]); };
+  const declencherSelecteurFichier = () => inputFichierRef.current?.click();
+  const annulerFichierSelectionne = () => { setFichierImage(null); setApercuLocal(null); if (inputFichierRef.current) inputFichierRef.current.value = ''; };
 
-  const annulerFichierSelectionne = () => {
-    if (apercuLocal) URL.revokeObjectURL(apercuLocal);
-    setFichierImage(null);
-    setApercuLocal(null);
-    if (inputFichierRef.current) inputFichierRef.current.value = '';
-  };
-
-  // Drag & drop dans la zone d'upload
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    setGlissementFichier(true);
-  };
-
-  const handleDragLeave = (e) => {
-    e.preventDefault();
-    setGlissementFichier(false);
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setGlissementFichier(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleSelectionFichier(e.dataTransfer.files[0]);
-    }
-  };
-
-  // ----------------------------------------------------------------------------
-  // UPLOAD VERS LE BACKEND (POST /uploads)
-  // ----------------------------------------------------------------------------
   const handleUploadImage = async () => {
-    if (!fichierImage) {
-      ajouterToast('Veuillez sélectionner ou déposer une image à uploader', 'attention');
-      return;
-    }
-
+    if (!fichierImage) return;
     setEnvoiUpload(true);
     const formData = new FormData();
     formData.append('file', fichierImage);
-
     try {
-      const response = await axios.post(UPLOAD_ENDPOINT, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
+      const response = await axios.post(UPLOAD_ENDPOINT, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
       const urlGeneree = response.data.url;
-      const nouvelElement = {
-        id: Date.now(),
-        url: urlGeneree,
-        nom: fichierImage.name,
-        date: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      // Ajout de l'image en tête de la galerie
-      setGalerie((precedents) => [nouvelElement, ...precedents]);
+      setGalerie((prec) => [{ id: Date.now(), url: urlGeneree, nom: fichierImage.name, date: new Date().toLocaleDateString('fr-FR') }, ...prec]);
       annulerFichierSelectionne();
-      setStatutApi('connecte');
-      ajouterToast('Image uploadée avec succès sur le serveur !', 'succes');
+      ajouterToast('Image uploadée !', 'succes');
     } catch (error) {
-      console.error("Erreur lors de l'upload de l'image :", error);
-      ajouterToast("Échec de l'upload de l'image. Vérifiez le backend.", 'erreur');
+      console.error(error);
+      ajouterToast("Échec de l'upload", 'erreur');
     } finally {
       setEnvoiUpload(false);
     }
   };
 
-  // ----------------------------------------------------------------------------
-  // COPIER L'URL DANS LE PRESSE-PAPIER
-  // ----------------------------------------------------------------------------
   const copierDansPressePapier = async (url) => {
     try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(url);
-      } else {
-        // Méthode de secours pour navigateurs anciens ou contextes sans https
-        const textArea = document.createElement('textarea');
-        textArea.value = url;
-        textArea.style.position = 'fixed';
-        textArea.style.left = '-999999px';
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand('copy');
-        textArea.remove();
-      }
-
+      await navigator.clipboard.writeText(url);
       setUrlCopiee(url);
-      ajouterToast('URL copiée dans le presse-papier !', 'succes');
+      ajouterToast('URL copiée', 'succes');
       setTimeout(() => setUrlCopiee(null), 2500);
-    } catch (error) {
-      console.error('Erreur de copie :', error);
-      ajouterToast("Impossible de copier l'URL automatiquement", 'erreur');
-    }
+    } catch (error) { ajouterToast('Impossible de copier', 'erreur'); }
   };
 
-  const supprimerDeLaGalerie = (id) => {
-    setGalerie((precedents) => precedents.filter((item) => item.id !== id));
-    ajouterToast('Image retirée de la galerie locale', 'info');
-  };
+  const supprimerDeLaGalerie = (id) => setGalerie((prec) => prec.filter((item) => item.id !== id));
 
-  // ----------------------------------------------------------------------------
-  // GESTION DU CLAVIER (ÉCHAP POUR FERMER LES MODALES)
-  // ----------------------------------------------------------------------------
+  // --- Raccourci clavier Escape pour fermer les modales ---
   useEffect(() => {
-    const handleToucheClavier = (e) => {
+    const handleTouche = (e) => {
       if (e.key === 'Escape') {
         if (serviceEnEdition) fermerModalEdition();
         if (serviceASupprimer) fermerModalSuppression();
       }
     };
-    window.addEventListener('keydown', handleToucheClavier);
-    return () => window.removeEventListener('keydown', handleToucheClavier);
+    window.addEventListener('keydown', handleTouche);
+    return () => window.removeEventListener('keydown', handleTouche);
   }, [serviceEnEdition, serviceASupprimer]);
 
-  // Filtrage des services pour la recherche rapide
+  // --- Filtres ---
   const servicesFiltres = services.filter((s) => {
-    const rechercheLower = recherche.toLowerCase();
-    return (
-      (s.name && s.name.toLowerCase().includes(rechercheLower)) ||
-      (s.url && s.url.toLowerCase().includes(rechercheLower))
-    );
+    const r = rechercheService.toLowerCase();
+    return (s.name?.toLowerCase().includes(r)) || (s.url?.toLowerCase().includes(r));
+  });
+  const membresFiltres = membres.filter((m) => {
+    const r = rechercheMembre.toLowerCase();
+    const nomComplet = `${m.firstName} ${m.lastName}`.toLowerCase();
+    return nomComplet.includes(r) || (m.role?.toLowerCase().includes(r)) || (m.promo?.toLowerCase().includes(r)) || (m.email?.toLowerCase().includes(r));
   });
 
+  // --- Rendu ---
   return (
-    <div className="app-layout">
-      {/* TOASTS FLOTTANTS POUR LES NOTIFICATIONS */}
+    <div className="app-shell">
+      {/* Toasts */}
       <div className="toasts-container" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.type}`}>
-            <div className="toast-icon">
-              {toast.type === 'succes' && (
-                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-                </svg>
-              )}
-              {toast.type === 'erreur' && (
-                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
-                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-                </svg>
-              )}
-              {toast.type === 'attention' && (
-                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
-                  <path fillRule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                </svg>
-              )}
-              {toast.type === 'info' && (
-                <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18">
-                  <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
-                </svg>
-              )}
-            </div>
             <span className="toast-message">{toast.message}</span>
-            <button
-              className="toast-close"
-              onClick={() => fermerToast(toast.id)}
-              aria-label="Fermer la notification"
-            >
-              ×
-            </button>
+            <button className="toast-close" onClick={() => fermerToast(toast.id)}>×</button>
           </div>
         ))}
       </div>
 
-      {/* HEADER PRINCIPAL AVEC LOGO & STATUT */}
-      <header className="app-header">
-        <div className="header-brand">
-          <div className="brand-logo">
-            <span className="logo-letter">ODC</span>
-          </div>
-          <div className="brand-titles">
-            <h1 className="main-title">ODC Campus</h1>
-            <span className="brand-badge">ADMINISTRATION BACK OFFICE</span>
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <div className="sidebar-logo">ODC</div>
+          <div className="sidebar-title-group">
+            <h2>ODC Campus</h2>
+            <span>Admin Console</span>
           </div>
         </div>
-
-        <div className="header-actions">
-          {/* Indicateur d'état du serveur backend NestJS */}
-          <div
-            className={`api-status-badge status-${statutApi}`}
-            title={`Backend NestJS : ${API_BASE_URL}`}
-          >
+        <div className="sidebar-nav-title">Menu Principal</div>
+        <nav className="sidebar-nav">
+          <button type="button" className={`sidebar-btn ${activeTab === 'dashboard' ? 'active' : ''}`} onClick={() => setActiveTab('dashboard')}>
+            <span className="sidebar-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg></span>
+            <span className="sidebar-label">Tableau de bord</span>
+          </button>
+          <button type="button" className={`sidebar-btn ${activeTab === 'services' ? 'active' : ''}`} onClick={() => setActiveTab('services')}>
+            <span className="sidebar-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg></span>
+            <span className="sidebar-label">Gestion des Services</span>
+            <span className="sidebar-badge">{services.length}</span>
+          </button>
+          <button type="button" className={`sidebar-btn ${activeTab === 'trombinoscope' ? 'active' : ''}`} onClick={() => setActiveTab('trombinoscope')}>
+            <span className="sidebar-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></span>
+            <span className="sidebar-label">Trombinoscope</span>
+            <span className="sidebar-badge">{membres.length}</span>
+          </button>
+        </nav>
+        <div className="sidebar-footer">
+          <div className={`api-status-badge status-${statutApi}`} title={`Serveur : ${API_BASE_URL}`}>
             <span className="status-dot"></span>
             <span className="status-text">
               {statutApi === 'connecte' && 'Serveur connecté (3000)'}
@@ -447,642 +335,212 @@ function App() {
               {statutApi === 'verification' && 'Vérification API...'}
             </span>
           </div>
-
-          <button
-            className="btn-refresh"
-            onClick={() => chargerServices()}
-            title="Rafraîchir les données"
-            disabled={chargementServices}
-          >
-            <svg
-              className={chargementServices ? 'spinning' : ''}
-              viewBox="0 0 24 24"
-              width="18"
-              height="18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
-            </svg>
-            <span>Actualiser</span>
-          </button> 
-        </div>
-      </header>
-
-      {/* BARRE DE STATISTIQUES & NAVIGATION PAR ONGLETS */}
-      <div className="stats-bar">
-        <div className="stat-card">
-          <div className="stat-icon orange-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="22" height="22">
-              <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-              <line x1="8" y1="21" x2="16" y2="21" />
-              <line x1="12" y1="17" x2="12" y2="21" />
-            </svg>
-          </div>
-          <div className="stat-content">
-            <span className="stat-value">{services.length}</span>
-            <span className="stat-label">Services Configurés</span>
-          </div>
-        </div>
-
-        <div className="stat-card">
-          <div className="stat-icon green-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="22" height="22">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-          </div>
-          <div className="stat-content">
-            <span className="stat-value">{galerie.length}</span>
-            <span className="stat-label">Photos Trombinoscope</span>
-          </div>
-        </div>
-
-        <div className="tabs-nav">
-          <button
-            className={`tab-btn ${ongletActif === 'tous' ? 'active' : ''}`}
-            onClick={() => setOngletActif('tous')}
-          >
-            Vue Complète
-          </button>
-          <button
-            className={`tab-btn ${ongletActif === 'services' ? 'active' : ''}`}
-            onClick={() => setOngletActif('services')}
-          >
-            Services App ({services.length})
-          </button>
-          <button
-            className={`tab-btn ${ongletActif === 'trombinoscope' ? 'active' : ''}`}
-            onClick={() => setOngletActif('trombinoscope')}
-          >
-            Trombinoscope ({galerie.length})
+          <button onClick={() => auth.signoutRedirect()} style={{ marginTop: '10px', width: '100%', padding: '8px', backgroundColor: '#333', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer' }}>
+            Déconnexion
           </button>
         </div>
-      </div>
+      </aside>
 
-      {/* CONTENU PRINCIPAL */}
-      <main className="dashboard-content">
-        {/* SECTION 1 : GESTION DES SERVICES (CRUD COMPLET) */}
-        {(ongletActif === 'tous' || ongletActif === 'services') && (
-          <section className="dashboard-section services-section">
-            <div className="section-header">
-              <div className="section-title-wrap">
-                <div className="section-badge-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
-                    <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                    <polyline points="2 17 12 22 22 17" />
-                    <polyline points="2 12 12 17 22 12" />
-                  </svg>
-                </div>
-                <div>
-                  <h2 className="section-title">Gestion des Services Applicatifs</h2>
-                  <p className="section-subtitle">
-                    Configurez en temps réel les services consommés par l&apos;application Flutter.
-                  </p>
-                </div>
+      {/* Contenu principal */}
+      <main className="main-viewport">
+        {activeTab === 'dashboard' && (
+          <div className="tab-view dashboard-view">
+            <div className="dashboard-overview-header">
+              <h2>Vue d&apos;ensemble du Campus</h2>
+              <p>Indicateurs clés de performance et statut des services ODC Campus en temps réel.</p>
+            </div>
+            <div className="kpi-grid">
+              <div className="kpi-card" onClick={() => setActiveTab('trombinoscope')} style={{ cursor: 'pointer' }}>
+                <div className="kpi-icon-box kpi-orange"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M23 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg></div>
+                <div className="kpi-info"><span className="kpi-value">{membres.length}</span><span className="kpi-label">Membres Campus</span><span className="kpi-subtext">Apprenants &amp; Encadrants inscrits</span></div>
               </div>
-
-              {/* Champ de recherche rapide */}
-              <div className="search-box">
-                <svg className="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-                  <circle cx="11" cy="11" r="8" />
-                  <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                </svg>
-                <input
-                  type="text"
-                  placeholder="Rechercher un service..."
-                  value={recherche}
-                  onChange={(e) => setRecherche(e.target.value)}
-                />
-                {recherche && (
-                  <button className="clear-search-btn" onClick={() => setRecherche('')}>
-                    ×
-                  </button>
-                )}
+              <div className="kpi-card" onClick={() => setActiveTab('services')} style={{ cursor: 'pointer' }}>
+                <div className="kpi-icon-box kpi-blue"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg></div>
+                <div className="kpi-info"><span className="kpi-value">{services.length}</span><span className="kpi-label">Services Actifs</span><span className="kpi-subtext">Connectés à la Super App Flutter</span></div>
+              </div>
+              <div className="kpi-card" onClick={() => setActiveTab('trombinoscope')} style={{ cursor: 'pointer' }}>
+                <div className="kpi-icon-box kpi-green"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg></div>
+                <div className="kpi-info"><span className="kpi-value">{galerie.length}</span><span className="kpi-label">Médias Hébergés</span><span className="kpi-subtext">Images dans la galerie locale</span></div>
+              </div>
+              <div className="kpi-card">
+                <div className="kpi-icon-box kpi-purple"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 14 14" /></svg></div>
+                <div className="kpi-info"><span className="kpi-value" style={{ fontSize: '18px', textTransform: 'capitalize' }}>{statutApi === 'connecte' ? 'En ligne' : 'Hors ligne'}</span><span className="kpi-label">API NestJS</span><span className="kpi-subtext">Port 3000 • MongoDB</span></div>
               </div>
             </div>
-
-            {/* Formulaire d'ajout d'un nouveau service */}
-            <form onSubmit={handleAjouterService} className="form-card add-service-form">
-              <div className="form-card-title">
-                <span>+ Ajouter un nouveau service</span>
+            <div className="dashboard-welcome-banner">
+              <div className="welcome-text"><h3>Bienvenue sur la Console ODC Campus</h3><p>Ce tableau de bord centralise la gestion de la <strong>Super App mobile</strong> et de l&apos;annuaire du <strong>Trombinoscope</strong>.</p></div>
+              <div className="welcome-actions">
+                <button type="button" className="btn btn-primary" onClick={() => setActiveTab('trombinoscope')}>+ Ajouter un Membre</button>
+                <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('services')}>Configurer les Services</button>
               </div>
-              <div className="form-row">
-                <div className="input-group">
-                  <label htmlFor="input-nom-service">Nom du service</label>
-                  <input
-                    id="input-nom-service"
-                    type="text"
-                    placeholder="Ex: Portail Formations, FabLab..."
-                    value={nouveauService.name}
-                    onChange={(e) =>
-                      setNouveauService({ ...nouveauService, name: e.target.value })
-                    }
-                    required
-                  />
-                </div>
-
-                <div className="input-group">
-                  <label htmlFor="input-url-service">URL du service (Webview)</label>
-                  <input
-                    id="input-url-service"
-                    type="text"
-                    placeholder="Ex: https://odc.orange.com ou /chemin"
-                    value={nouveauService.url}
-                    onChange={(e) =>
-                      setNouveauService({ ...nouveauService, url: e.target.value })
-                    }
-                    required
-                  />
-                </div>
-
-                <div className="input-action">
-                  <button type="submit" className="btn btn-primary" disabled={envoiAjout}>
-                    {envoiAjout ? (
-                      <>
-                        <span className="spinner-mini"></span> Enregistrement...
-                      </>
-                    ) : (
-                      <>
-                        <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
-                          <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
-                        </svg>
-                        Ajouter le service
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            {/* Tableau élégant de la liste des services */}
-            <div className="table-responsive">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '60px' }}>#</th>
-                    <th>Nom du Service</th>
-                    <th>URL de Destination</th>
-                    <th style={{ width: '220px', textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {chargementServices ? (
-                    <tr>
-                      <td colSpan="4" className="table-empty">
-                        <div className="table-loader">
-                          <span className="spinner"></span>
-                          <span>Chargement des services depuis le serveur...</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : servicesFiltres.length === 0 ? (
-                    <tr>
-                      <td colSpan="4" className="table-empty">
-                        <div className="empty-state">
-                          <svg viewBox="0 0 24 24" width="48" height="48" stroke="#6B7280" fill="none" strokeWidth="1.5">
-                            <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
-                            <line x1="8" y1="21" x2="16" y2="21" />
-                            <line x1="12" y1="17" x2="12" y2="21" />
-                          </svg>
-                          <p className="empty-title">
-                            {recherche ? 'Aucun résultat correspondant à votre recherche' : 'Aucun service configuré pour le moment'}
-                          </p>
-                          <p className="empty-desc">
-                            {recherche
-                              ? 'Essayez de modifier votre mot-clé de recherche.'
-                              : 'Utilisez le formulaire ci-dessus pour déclarer votre premier service applicatif.'}
-                          </p>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : (
-                    servicesFiltres.map((service, index) => {
-                      const realIndex = services.findIndex(
-                        (s) => s.name === service.name && s.url === service.url
-                      );
-                      const targetIndex = realIndex !== -1 ? realIndex : index;
-
-                      return (
-                        <tr key={`${service.name}-${index}`} className="table-row">
-                          <td className="col-index">{targetIndex + 1}</td>
-                          <td className="col-name">
-                            <div className="service-name-cell">
-                              <span className="service-badge-dot"></span>
-                              <span className="service-title">{service.name}</span>
-                            </div>
-                          </td>
-                          <td className="col-url">
-                            <div className="service-url-cell">
-                              <a
-                                href={service.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="service-link"
-                                title="Ouvrir le lien dans un nouvel onglet"
-                              >
-                                <span>{service.url}</span>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                                  <polyline points="15 3 21 3 21 9" />
-                                  <line x1="10" y1="14" x2="21" y2="3" />
-                                </svg>
-                              </a>
-                            </div>
-                          </td>
-                          <td className="col-actions">
-                            <div className="action-buttons">
-                              <button
-                                className="btn-action btn-edit"
-                                onClick={() => ouvrirModalEdition(targetIndex)}
-                                title="Modifier ce service"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
-                                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                                </svg>
-                                <span>Modifier</span>
-                              </button>
-
-                              <button
-                                className="btn-action btn-delete"
-                                onClick={() => demanderSuppression(targetIndex)}
-                                title="Supprimer ce service"
-                              >
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="15" height="15">
-                                  <polyline points="3 6 5 6 21 6" />
-                                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                                  <line x1="10" y1="11" x2="10" y2="17" />
-                                  <line x1="14" y1="11" x2="14" y2="17" />
-                                </svg>
-                                <span>Supprimer</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
             </div>
-          </section>
+          </div>
         )}
 
-        {/* SECTION 2 : GESTION DU TROMBINOSCOPE (UPLOAD & GALERIE) */}
-        {(ongletActif === 'tous' || ongletActif === 'trombinoscope') && (
-          <section className="dashboard-section trombi-section">
-            <div className="section-header">
-              <div className="section-title-wrap">
-                <div className="section-badge-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <polyline points="21 15 16 10 5 21" />
-                  </svg>
+        {activeTab === 'services' && (
+          <div className="tab-view services-view">
+            <section className="dashboard-section services-section">
+              <div className="section-header">
+                <div className="section-title-wrap">
+                  <div className="section-badge-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20"><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></svg></div>
+                  <div><h2 className="section-title">Gestion des Services Applicatifs</h2><p className="section-subtitle">Configurez en temps réel les services consommés par l&apos;application Flutter.</p></div>
                 </div>
-                <div>
-                  <h2 className="section-title">Gestion du Trombinoscope & Médias</h2>
-                  <p className="section-subtitle">
-                    Téléversez les photos des apprenants et copiez instantanément l&apos;URL pour Flutter.
-                  </p>
+                <div className="search-box">
+                  <svg className="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16"><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                  <input type="text" placeholder="Filtrer les services..." value={rechercheService} onChange={(e) => setRechercheService(e.target.value)} className="search-input" />
+                  {rechercheService && <button className="search-clear" onClick={() => setRechercheService('')}>×</button>}
                 </div>
               </div>
-            </div>
-
-            {/* Zone de Drag & Drop pour l'Upload */}
-            <div
-              className={`dropzone ${glissementFichier ? 'dropzone-active' : ''} ${apercuLocal ? 'has-preview' : ''}`}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onClick={!apercuLocal ? declencherSelecteurFichier : undefined}
-            >
-              <input
-                ref={inputFichierRef}
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleSelectionFichier(e.target.files[0])}
-                style={{ display: 'none' }}
-              />
-
-              {!apercuLocal ? (
-                <div className="dropzone-content">
-                  <div className="dropzone-icon">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="#FF7900" strokeWidth="2" width="44" height="44">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="17 8 12 3 7 8" />
-                      <line x1="12" y1="3" x2="12" y2="15" />
-                    </svg>
-                  </div>
-                  <h3 className="dropzone-title">
-                    Glissez & déposez une image ici, ou <span>parcourez vos fichiers</span>
-                  </h3>
-                  <p className="dropzone-hint">
-                    Formats acceptés : JPG, PNG, WebP, GIF (Max 10 Mo)
-                  </p>
+              <form onSubmit={handleAjouterService} className="service-form-card">
+                <div className="form-row">
+                  <div className="input-group"><label htmlFor="service-name">Nom du service</label><input id="service-name" type="text" placeholder="Ex : Trombinoscope, FabLab..." value={nouveauService.name} onChange={(e) => setNouveauService({ ...nouveauService, name: e.target.value })} disabled={envoiAjout} /></div>
+                  <div className="input-group"><label htmlFor="service-url">URL de l&apos;application (Webview)</label><input id="service-url" type="text" placeholder="Ex : https://odc.campus/trombi" value={nouveauService.url} onChange={(e) => setNouveauService({ ...nouveauService, url: e.target.value })} disabled={envoiAjout} /></div>
+                  <div className="input-action"><button type="submit" className="btn btn-primary" disabled={envoiAjout}>{envoiAjout ? 'Enregistrement...' : '+ Ajouter le service'}</button></div>
                 </div>
-              ) : (
-                <div className="preview-container">
-                  <div className="preview-image-box">
-                    <img src={apercuLocal} alt="Prévisualisation locale" className="preview-img" />
-                  </div>
-                  <div className="preview-info">
-                    <h4 className="preview-filename">{fichierImage?.name}</h4>
-                    <p className="preview-filesize">
-                      {(fichierImage?.size / (1024 * 1024)).toFixed(2)} Mo
-                    </p>
-
-                    <div className="preview-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={handleUploadImage}
-                        disabled={envoiUpload}
-                      >
-                        {envoiUpload ? (
-                          <>
-                            <span className="spinner-mini"></span> Téléversement en cours...
-                          </>
-                        ) : (
-                          <>
-                            <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16">
-                              <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z" clipRule="evenodd" />
-                            </svg>
-                            Uploader sur le serveur
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={annulerFichierSelectionne}
-                        disabled={envoiUpload}
-                      >
-                        Changer d&apos;image
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Galerie d'images uploadées */}
-            <div className="gallery-container">
-              <div className="gallery-header">
-                <h3 className="gallery-title">
-                  Galerie des médias hébergés ({galerie.length})
-                </h3>
-                <span className="gallery-subtitle">
-                  Cliquez sur « Copier l&apos;URL » pour intégrer l&apos;image directement dans vos widgets Flutter.
-                </span>
+              </form>
+              <div className="table-wrapper">
+                <table className="services-table">
+                  <thead><tr><th style={{ width: '60px' }}>#</th><th>Nom du Service</th><th>URL Cible</th><th style={{ width: '130px', textAlign: 'center' }}>Statut</th><th style={{ width: '140px', textAlign: 'right' }}>Actions</th></tr></thead>
+                  <tbody>
+                    {chargementServices ? <tr><td colSpan="5" className="table-loading"><div className="spinner"></div> Chargement des services...</td></tr>
+                     : servicesFiltres.length === 0 ? <tr><td colSpan="5" className="table-empty">{rechercheService ? `Aucun service pour "${rechercheService}"` : 'Aucun service configuré.'}</td></tr>
+                     : servicesFiltres.map((service, index) => (
+                        <tr key={index}>
+                          <td className="cell-index">{index + 1}</td>
+                          <td className="cell-name">{service.name}</td>
+                          <td className="cell-url"><a href={service.url} target="_blank" rel="noopener noreferrer">{service.url}</a></td>
+                          <td style={{ textAlign: 'center' }}><span className="badge-active">Actif</span></td>
+                          <td className="cell-actions">
+                            <button className="btn-action btn-edit" onClick={() => ouvrirModalEdition(index, service)} title="Modifier"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></svg></button>
+                            <button className="btn-action btn-delete" onClick={() => ouvrirModalSuppression(index, service)} title="Supprimer"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></button>
+                          </td>
+                        </tr>
+                      ))
+                    }
+                  </tbody>
+                </table>
               </div>
+            </section>
+          </div>
+        )}
 
-              {galerie.length === 0 ? (
-                <div className="gallery-empty">
-                  <svg viewBox="0 0 24 24" width="40" height="40" stroke="#6B7280" fill="none" strokeWidth="1.5">
-                    <circle cx="12" cy="12" r="10" />
-                    <line x1="12" y1="8" x2="12" y2="12" />
-                    <line x1="12" y1="16" x2="12.01" y2="16" />
-                  </svg>
-                  <p>Aucune image uploadée dans cette session.</p>
-                  <span>Vos prochaines images uploadées s&apos;afficheront ici avec leur lien d&apos;accès direct.</span>
+        {activeTab === 'trombinoscope' && (
+          <div className="tab-view trombinoscope-view">
+            <div className="dashboard-overview-header"><h2>Trombinoscope &amp; Gestion des Membres</h2><p>Ajoutez de nouveaux apprenants et téléversez leurs photographies.</p></div>
+            <MemberForm
+              onMemberAdded={() => { chargerMembres(); ajouterToast('Membre ajouté !', 'succes'); setEditingMember(null); }}
+              editingMember={editingMember}
+              onCancelEdit={() => setEditingMember(null)}
+              apiBaseUrl={API_BASE_URL}
+            />
+            <section className="dashboard-section media-section">
+              <div className="section-header">
+                <div className="section-title-wrap">
+                  <div className="section-badge-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg></div>
+                  <div><h3 className="section-title">Téléversement de Photographies (Médias)</h3><p className="section-subtitle">Glissez vos photos ici pour générer une URL publique réutilisable dans le formulaire ci-dessus.</p></div>
                 </div>
-              ) : (
-                <div className="gallery-grid">
-                  {galerie.map((item) => (
-                    <div key={item.id} className="gallery-card">
-                      <div className="gallery-img-wrap">
-                        <img
-                          src={item.url}
-                          alt={item.nom || 'Photo Trombinoscope'}
-                          className="gallery-img"
-                          onError={(e) => {
-                            e.target.src = 'https://placehold.co/300x200/1E1E1E/FF7900?text=Image+Indisponible';
-                          }}
-                        />
-                        <div className="gallery-img-overlay">
-                          <a
-                            href={item.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-overlay-view"
-                            title="Voir en taille réelle"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-                              <circle cx="11" cy="11" r="8" />
-                              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                              <line x1="11" y1="8" x2="11" y2="14" />
-                              <line x1="8" y1="11" x2="14" y2="11" />
-                            </svg>
-                          </a>
-                        </div>
-                      </div>
-
-                      <div className="gallery-card-info">
-                        <div className="gallery-card-name" title={item.nom}>
-                          {item.nom}
-                        </div>
-                        <div className="gallery-card-url" title={item.url}>
-                          {item.url}
-                        </div>
-
-                        <div className="gallery-card-actions">
-                          <button
-                            className={`btn-copy ${urlCopiee === item.url ? 'btn-copy-success' : ''}`}
-                            onClick={() => copierDansPressePapier(item.url)}
-                            title="Copier l'URL complète pour Flutter"
-                          >
-                            {urlCopiee === item.url ? (
-                              <>
-                                <svg viewBox="0 0 20 20" fill="currentColor" width="14" height="14">
-                                  <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                                </svg>
-                                <span>Copié !</span>
-                              </>
-                            ) : (
-                              <>
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                                </svg>
-                                <span>Copier l&apos;URL</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            className="btn-delete-item"
-                            onClick={() => supprimerDeLaGalerie(item.id)}
-                            title="Retirer de la galerie"
-                          >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
-                              <line x1="18" y1="6" x2="6" y2="18" />
-                              <line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
-                          </button>
-                        </div>
+              </div>
+              <div className={`dropzone ${glissementFichier ? 'dropzone-active' : ''} ${apercuLocal ? 'has-preview' : ''}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onClick={!apercuLocal ? declencherSelecteurFichier : undefined}>
+                <input ref={inputFichierRef} type="file" accept="image/*" onChange={(e) => handleSelectionFichier(e.target.files[0])} style={{ display: 'none' }} />
+                {!apercuLocal ? (
+                  <div className="dropzone-content">
+                    <div className="dropzone-icon"><svg viewBox="0 0 24 24" fill="none" stroke="#FF7900" strokeWidth="2" width="44" height="44"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg></div>
+                    <h4 className="dropzone-title">Glissez &amp; déposez une image ici, ou <span>parcourez vos fichiers</span></h4>
+                    <p className="dropzone-hint">Formats acceptés : JPG, PNG, WebP (Max 10 Mo)</p>
+                  </div>
+                ) : (
+                  <div className="preview-container">
+                    <div className="preview-image-box"><img src={apercuLocal} alt="Prévisualisation" className="preview-img" /></div>
+                    <div className="preview-info">
+                      <h4 className="preview-filename">{fichierImage?.name}</h4>
+                      <p className="preview-filesize">{(fichierImage?.size / (1024 * 1024)).toFixed(2)} Mo</p>
+                      <div className="preview-actions">
+                        <button type="button" className="btn btn-primary" onClick={handleUploadImage} disabled={envoiUpload}>{envoiUpload ? 'Téléversement...' : 'Uploader sur le serveur NestJS'}</button>
+                        <button type="button" className="btn btn-secondary" onClick={annulerFichierSelectionne} disabled={envoiUpload}>Changer d&apos;image</button>
                       </div>
                     </div>
-                  ))}
+                  </div>
+                )}
+              </div>
+              <div className="gallery-container">
+                <div className="gallery-header"><h4 className="gallery-title">Galerie des médias uploadés ({galerie.length})</h4><span className="gallery-subtitle">Cliquez sur « Copier l&apos;URL » pour la coller dans le formulaire de membre.</span></div>
+                {galerie.length === 0 ? <div className="gallery-empty"><p>Aucune photo uploadée dans cette session.</p></div>
+                 : (
+                  <div className="gallery-grid">
+                    {galerie.map((item) => (
+                      <div key={item.id} className="gallery-card">
+                        <div className="gallery-img-wrap"><img src={item.url} alt={item.nom} className="gallery-img" onError={(e) => { e.target.src = 'https://placehold.co/300x200/1E1E1E/FF7900?text=Image+Indisponible'; }} /></div>
+                        <div className="gallery-card-info">
+                          <div className="gallery-card-name">{item.nom}</div>
+                          <div className="gallery-card-actions">
+                            <button className={`btn-copy ${urlCopiee === item.url ? 'btn-copy-success' : ''}`} onClick={() => copierDansPressePapier(item.url)}>{urlCopiee === item.url ? 'Copié !' : 'Copier l\'URL'}</button>
+                            <button className="btn-copy" style={{ backgroundColor: '#FF7900', color: 'white', border: 'none' }} onClick={() => definirCommeBanniere(item.url)} title="Ajouter au carrousel Flutter">+ Bannière</button>
+                            <button className="btn-delete-item" onClick={() => supprimerDeLaGalerie(item.id)}>×</button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+            <section className="dashboard-section members-list-section">
+              <div className="members-section-header">
+                <h3 className="members-section-title">Annuaire des Membres du Campus ({membresFiltres.length})</h3>
+                <div className="search-box"><input type="text" placeholder="Rechercher par nom, rôle, promo..." value={rechercheMembre} onChange={(e) => setRechercheMembre(e.target.value)} className="search-input" />{rechercheMembre && <button className="search-clear" onClick={() => setRechercheMembre('')}>×</button>}</div>
+              </div>
+              {chargementMembres ? <div className="members-empty"><div className="spinner"></div><p>Chargement des membres...</p></div>
+               : membresFiltres.length === 0 ? <div className="members-empty"><h4>Aucun membre trouvé</h4><p>Utilisez le formulaire ci-dessus pour ajouter le premier apprenant ou encadrant.</p></div>
+               : (
+                <div className="members-grid">
+                  {membresFiltres.map((m) => {
+                    const initiales = `${m.firstName?.[0] || ''}${m.lastName?.[0] || ''}`.toUpperCase();
+                    return (
+                      <div key={m._id || m.email} className="member-card">
+                        <div className="member-avatar-wrap">
+                          {m.avatarUrl ? <img src={m.avatarUrl} alt={`${m.firstName} ${m.lastName}`} className="member-avatar-img" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} /> : null}
+                          <span className="member-avatar-placeholder" style={{ display: m.avatarUrl ? 'none' : 'flex' }}>{initiales || 'ODC'}</span>
+                        </div>
+                        <h4 className="member-name">{m.firstName} {m.lastName}</h4>
+                        <div className="member-badges"><span className="badge-role">{m.role || 'Apprenant'}</span><span className="badge-promo">{m.promo || 'Campus ODC'}</span></div>
+                        <a href={`mailto:${m.email}`} className="member-email" title={`Écrire à ${m.email}`}><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg><span>{m.email}</span></a>
+                        <div className="member-card-actions">
+                          <button type="button" className="btn-member-action btn-member-edit" onClick={() => { setEditingMember(m); window.scrollTo({ top: 0, behavior: 'smooth' }); }} title="Modifier">Modifier</button>
+                          <button type="button" className="btn-member-action btn-member-delete" onClick={() => handleDelete(m._id)} title="Supprimer">Supprimer</button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
-            </div>
-          </section>
+            </section>
+          </div>
         )}
       </main>
 
-      {/* MODALE DE MODIFICATION (UPDATE MODAL) */}
+      {/* Modales Services */}
       {serviceEnEdition && (
         <div className="modal-overlay" onClick={fermerModalEdition}>
-          <div
-            className="modal-container"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <span className="modal-icon orange-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
-                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                  </svg>
-                </span>
-                <h3 className="modal-title">Modifier le Service</h3>
-              </div>
-              <button className="modal-close" onClick={fermerModalEdition} aria-label="Fermer">
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleSauvegarderEdition}>
-              <div className="modal-body">
-                <div className="input-group">
-                  <label htmlFor="modal-service-name">Nom du service</label>
-                  <input
-                    id="modal-service-name"
-                    type="text"
-                    value={serviceEnEdition.name}
-                    onChange={(e) =>
-                      setServiceEnEdition({ ...serviceEnEdition, name: e.target.value })
-                    }
-                    placeholder="Nom du service"
-                    required
-                    autoFocus
-                  />
-                </div>
-
-                <div className="input-group">
-                  <label htmlFor="modal-service-url">URL du service (Webview)</label>
-                  <input
-                    id="modal-service-url"
-                    type="text"
-                    value={serviceEnEdition.url}
-                    onChange={(e) =>
-                      setServiceEnEdition({ ...serviceEnEdition, url: e.target.value })
-                    }
-                    placeholder="https://..."
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={fermerModalEdition}
-                  disabled={chargementModal}
-                >
-                  Annuler
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={chargementModal}>
-                  {chargementModal ? (
-                    <>
-                      <span className="spinner-mini"></span> Mise à jour...
-                    </>
-                  ) : (
-                    'Enregistrer les modifications'
-                  )}
-                </button>
-              </div>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header"><h3 className="modal-title">Modifier le Service</h3><button className="modal-close" onClick={fermerModalEdition} aria-label="Fermer">×</button></div>
+            <form onSubmit={handleModifierService} className="modal-form">
+              <div className="input-group"><label htmlFor="edit-name">Nom du service</label><input id="edit-name" type="text" value={serviceEnEdition.name} onChange={(e) => setServiceEnEdition({ ...serviceEnEdition, name: e.target.value })} disabled={chargementModal} /></div>
+              <div className="input-group"><label htmlFor="edit-url">URL</label><input id="edit-url" type="text" value={serviceEnEdition.url} onChange={(e) => setServiceEnEdition({ ...serviceEnEdition, url: e.target.value })} disabled={chargementModal} /></div>
+              <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={fermerModalEdition} disabled={chargementModal}>Annuler</button><button type="submit" className="btn btn-primary" disabled={chargementModal}>{chargementModal ? 'Enregistrement...' : 'Sauvegarder'}</button></div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODALE DE CONFIRMATION DE SUPPRESSION (DELETE CONFIRMATION) */}
       {serviceASupprimer && (
         <div className="modal-overlay" onClick={fermerModalSuppression}>
-          <div
-            className="modal-container modal-danger"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="modal-header">
-              <div className="modal-title-wrap">
-                <span className="modal-icon danger-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
-                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                    <line x1="12" y1="9" x2="12" y2="13" />
-                    <line x1="12" y1="17" x2="12.01" y2="17" />
-                  </svg>
-                </span>
-                <h3 className="modal-title">Confirmer la suppression</h3>
-              </div>
-              <button className="modal-close" onClick={fermerModalSuppression} aria-label="Fermer">
-                ×
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <p className="modal-confirm-text">
-                Êtes-vous sûr de vouloir supprimer définitivement le service{' '}
-                <strong className="text-orange">« {serviceASupprimer.name} »</strong> ?
-              </p>
-              <p className="modal-confirm-subtext">
-                Cette action appliquera immédiatement la modification au backend NestJS et le service ne sera plus accessible depuis l&apos;application mobile Flutter.
-              </p>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={fermerModalSuppression}
-                disabled={chargementModal}
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={handleConfirmerSuppression}
-                disabled={chargementModal}
-              >
-                {chargementModal ? (
-                  <>
-                    <span className="spinner-mini"></span> Suppression...
-                  </>
-                ) : (
-                  'Confirmer la suppression'
-                )}
-              </button>
-            </div>
+          <div className="modal-card modal-delete-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header"><h3 className="modal-title">Supprimer le Service</h3><button className="modal-close" onClick={fermerModalSuppression} aria-label="Fermer">×</button></div>
+            <p className="modal-delete-desc">Êtes-vous sûr de vouloir supprimer le service <strong>&quot;{serviceASupprimer.name}&quot;</strong> ? Cette action est irréversible.</p>
+            <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={fermerModalSuppression} disabled={chargementModal}>Annuler</button><button type="button" className="btn btn-danger" onClick={handleConfirmerSuppression} disabled={chargementModal}>{chargementModal ? 'Suppression...' : 'Supprimer définitivement'}</button></div>
           </div>
         </div>
       )}
-
-      {/* FOOTER */}
-      <footer className="app-footer">
-        <p>ODC Campus Admin Console • Orange Digital Center • Développé avec React & NestJS</p>
-      </footer>
     </div>
   );
 }
-
-export default App;

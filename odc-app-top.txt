@@ -1,0 +1,150 @@
+// src/App.jsx
+// ==============================================================================
+// BACK OFFICE ODC CAMPUS - TABLEAU DE BORD D'ADMINISTRATION PROFESSIONNEL
+// Architecture moderne à onglets avec Sidebar latérale gauche (React + Vite + Axios)
+// Développé pour les apprenants et encadrants d'Orange Digital Center (ODC)
+// ==============================================================================
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import axios from 'axios';
+import MemberForm from './MemberForm';
+import './App.css';
+
+// ------------------------------------------------------------------------------
+// CONSTANTES & CONFIGURATION DES ENDPOINTS API (NESTJS PORT 3000)
+// ------------------------------------------------------------------------------
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
+const SERVICES_ENDPOINT = `${API_BASE_URL}/configurations/app.services`;
+const BANNERS_ENDPOINT = `${API_BASE_URL}/configurations/app.banners`;
+const CONFIGURATIONS_ENDPOINT = `${API_BASE_URL}/configurations`;
+const UPLOAD_ENDPOINT = `${API_BASE_URL}/uploads`;
+const MEMBERS_ENDPOINT = `${API_BASE_URL}/members`;
+
+const STORAGE_KEY_GALLERY = 'odc_campus_trombinoscope_gallery';
+
+export default function App() {
+  // ----------------------------------------------------------------------------
+  // 1. ÉTAT DE NAVIGATION PAR ONGLETS (SIDEBAR ACTIVE TAB)
+  // ----------------------------------------------------------------------------
+  const [activeTab, setActiveTab] = useState('dashboard');
+
+  // ----------------------------------------------------------------------------
+  // 2. ÉTATS : GESTION DES SERVICES APPLICATIFS (CRUD)
+  // ----------------------------------------------------------------------------
+  const [services, setServices] = useState([]);
+  const [chargementServices, setChargementServices] = useState(true);
+  const [nouveauService, setNouveauService] = useState({ name: '', url: '' });
+  const [envoiAjout, setEnvoiAjout] = useState(false);
+  const [rechercheService, setRechercheService] = useState('');
+
+  const [serviceEnEdition, setServiceEnEdition] = useState(null);
+  const [serviceASupprimer, setServiceASupprimer] = useState(null);
+  const [chargementModal, setChargementModal] = useState(false);
+
+  // ----------------------------------------------------------------------------
+  // 3. ÉTATS : MODULE TROMBINOSCOPE & MEMBRES (API /members)
+  // ----------------------------------------------------------------------------
+  const [membres, setMembres] = useState([]);
+  const [chargementMembres, setChargementMembres] = useState(false);
+  const [rechercheMembre, setRechercheMembre] = useState('');
+  
+  // --- NOUVEAU : État pour savoir quel membre on est en train de modifier ---
+  const [editingMember, setEditingMember] = useState(null); 
+
+  // ----------------------------------------------------------------------------
+  // 4. ÉTATS : DRAG & DROP ET UPLOAD DE PHOTOS (API /uploads)
+  // ----------------------------------------------------------------------------
+  const [fichierImage, setFichierImage] = useState(null);
+  const [apercuLocal, setApercuLocal] = useState(null);
+  const [envoiUpload, setEnvoiUpload] = useState(false);
+  const [galerie, setGalerie] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_GALLERY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [urlCopiee, setUrlCopiee] = useState(null);
+  const [glissementFichier, setGlissementFichier] = useState(false);
+  const inputFichierRef = useRef(null);
+
+  // ----------------------------------------------------------------------------
+  // 5. ÉTATS : FEEDBACK UTILISATEUR & SANTÉ DU SERVEUR
+  // ----------------------------------------------------------------------------
+  const [toasts, setToasts] = useState([]);
+  const [statutApi, setStatutApi] = useState('verification'); 
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_GALLERY, JSON.stringify(galerie));
+    } catch (e) {
+      console.warn("Impossible d'enregistrer la galerie dans le localStorage", e);
+    }
+  }, [galerie]);
+
+  // ----------------------------------------------------------------------------
+  // GESTIONNAIRE DE NOTIFICATIONS TOAST
+  // ----------------------------------------------------------------------------
+  const ajouterToast = useCallback((message, type = 'succes') => {
+    const id = Date.now() + Math.random();
+    setToasts((precedents) => [...precedents, { id, message, type }]);
+
+    setTimeout(() => {
+      setToasts((precedents) => precedents.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const fermerToast = (id) => {
+    setToasts((precedents) => precedents.filter((t) => t.id !== id));
+  };
+
+  // ----------------------------------------------------------------------------
+  // APPEL API 1 : CHARGEMENT DES SERVICES DEPUIS NESTJS
+  // ----------------------------------------------------------------------------
+  const chargerServices = useCallback(async (silencieux = false) => {
+    if (!silencieux) setChargementServices(true);
+    try {
+      const response = await axios.get(SERVICES_ENDPOINT);
+      const liste = response.data?.value?.services || [];
+      setServices(liste);
+      setStatutApi('connecte');
+    } catch (error) {
+      console.error('Erreur lors du chargement des services :', error);
+      setStatutApi('erreur');
+      if (!silencieux) {
+        ajouterToast('Erreur de connexion avec le serveur backend (Port 3000)', 'erreur');
+      }
+    } finally {
+      if (!silencieux) setChargementServices(false);
+    }
+  }, [ajouterToast]);
+
+  // ----------------------------------------------------------------------------
+  // APPEL API 2 : CHARGEMENT DES MEMBRES DEPUIS NESTJS
+  // ----------------------------------------------------------------------------
+  const chargerMembres = useCallback(async () => {
+    setChargementMembres(true);
+    try {
+      const response = await axios.get(MEMBERS_ENDPOINT);
+      setMembres(response.data || []);
+      setStatutApi('connecte');
+    } catch (error) {
+      console.error('Erreur lors du chargement des membres :', error);
+    } finally {
+      setChargementMembres(false);
+    }
+  }, []);
+
+  const fetchMembers = chargerMembres;
+
+  const handleDelete = async (id) => {
+    const confirmer = window.confirm('Êtes-vous sûr de vouloir supprimer ce membre ? Cette action est irréversible.');
+    if (!confirmer) return;
+
+    try {
+      await axios.delete(`${MEMBERS_ENDPOINT}/${id}`);
+      ajouterToast('Membre supprimé avec succès.', 'info');
+      fetchMembers();
+    } catch (error) {
+      console.error('Erreur lors de la suppression du membre :', error);

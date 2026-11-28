@@ -1043,6 +1043,37 @@ body {
   border-color: var(--odc-success) !important;
 }
 
+/* ----------------------------------------------------------------------------
+   BOUTON AJOUT BANNIÈRE CARROUSEL FLUTTER (STYLE ORANGE #FF7900)
+   ---------------------------------------------------------------------------- */
+.btn-add-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background-color: var(--odc-orange);
+  color: #FFFFFF;
+  border: 1px solid var(--odc-orange);
+  padding: 7px 11px;
+  border-radius: var(--odc-radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--odc-transition-fast);
+  white-space: nowrap;
+}
+
+.btn-add-banner:hover {
+  background-color: #E66D00;
+  border-color: #E66D00;
+  box-shadow: 0 0 10px rgba(255, 121, 0, 0.4);
+  transform: translateY(-1px);
+}
+
+.btn-add-banner:active {
+  transform: translateY(0);
+}
+
 .btn-delete-item {
   display: flex;
   align-items: center;
@@ -1414,6 +1445,697 @@ body {
   }
 }
 
+/* ==============================================================================
+   NOUVELLE ARCHITECTURE TABLEAU DE BORD : SIDEBAR, ONGLETS & MODULE MEMBRES
+   Styles commentés et pédagogiques pour le thème sombre ODC Campus
+   ============================================================================== */
+
+/* ----------------------------------------------------------------------------
+   1. STRUCTURE GLOBALE : CONTENEUR SHELL (SIDEBAR À GAUCHE + VUE À DROITE)
+   ---------------------------------------------------------------------------- */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--odc-bg-page);
+  color: var(--odc-text-main);
+  position: relative;
+}
+
+/* La Sidebar (menu latéral gauche fixe et vertical) */
+.sidebar {
+  width: 270px;
+  background-color: #161616;
+  border-right: 1px solid var(--odc-border);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 50;
+  flex-shrink: 0;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+/* En-tête de la Sidebar avec Logo Orange */
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--odc-border);
+  margin-bottom: 24px;
+}
+
+.sidebar-logo {
+  width: 42px;
+  height: 42px;
+  background: linear-gradient(135deg, var(--odc-orange) 0%, #D85D00 100%);
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  color: #FFFFFF;
+  box-shadow: var(--odc-shadow-orange);
+}
+
+.sidebar-title-group h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--odc-text-main);
+}
+
+.sidebar-title-group span {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: var(--odc-orange);
+  text-transform: uppercase;
+}
+
+/* Section de navigation dans la Sidebar */
+.sidebar-nav-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--odc-text-muted);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  padding-left: 8px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+/* Boutons de menu de la Sidebar */
+.sidebar-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--odc-radius-md);
+  color: var(--odc-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--odc-transition-normal);
+  text-align: left;
+  width: 100%;
+}
+
+.sidebar-btn:hover {
+  background-color: var(--odc-bg-surface-hover);
+  color: var(--odc-text-main);
+  border-color: var(--odc-border-hover);
+}
+
+/* État actif du bouton sélectionné (activeTab) */
+.sidebar-btn.active {
+  background-color: var(--odc-orange-subtle);
+  color: #FFFFFF;
+  border-color: rgba(255, 121, 0, 0.4);
+  box-shadow: 0 0 15px rgba(255, 121, 0, 0.15);
+}
+
+.sidebar-btn.active .sidebar-icon {
+  color: var(--odc-orange);
+}
+
+.sidebar-icon {
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-label {
+  flex: 1;
+}
+
+.sidebar-badge {
+  background-color: #262626;
+  color: var(--odc-orange);
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sidebar-btn.active .sidebar-badge {
+  background-color: var(--odc-orange);
+  color: #FFFFFF;
+}
+
+/* Bas de la Sidebar (statut de santé du backend) */
+.sidebar-footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--odc-border);
+}
+
+/* Zone de contenu principal (droite) */
+.main-viewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 1200px;
+  padding: 28px 32px 48px;
+}
+
+/* ----------------------------------------------------------------------------
+   2. VUE TABLEAU DE BORD (DASHBOARD AVEC CARTES KPI)
+   ---------------------------------------------------------------------------- */
+.dashboard-overview-header {
+  margin-bottom: 28px;
+}
+
+.dashboard-overview-header h2 {
+  font-size: 24px;
+  font-weight: 800;
+  margin: 0 0 6px 0;
+}
+
+.dashboard-overview-header p {
+  color: var(--odc-text-secondary);
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Grille de cartes KPI */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.kpi-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: var(--odc-shadow-sm);
+  transition: var(--odc-transition-normal);
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--odc-border-hover);
+  box-shadow: var(--odc-shadow-md);
+}
+
+.kpi-icon-box {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.kpi-orange { background: rgba(255, 121, 0, 0.15); color: var(--odc-orange); }
+.kpi-blue   { background: rgba(59, 130, 246, 0.15); color: #3B82F6; }
+.kpi-green  { background: rgba(16, 185, 129, 0.15); color: #10B981; }
+.kpi-purple { background: rgba(168, 85, 247, 0.15); color: #A855F7; }
+
+.kpi-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--odc-text-main);
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.kpi-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--odc-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.kpi-subtext {
+  font-size: 12px;
+  color: var(--odc-text-muted);
+  margin-top: 4px;
+}
+
+/* Section de bienvenue & raccourcis du dashboard */
+.dashboard-welcome-banner {
+  background: linear-gradient(135deg, rgba(255, 121, 0, 0.15) 0%, rgba(30, 30, 30, 0.8) 100%);
+  border: 1px solid rgba(255, 121, 0, 0.3);
+  border-radius: var(--odc-radius-lg);
+  padding: 28px;
+  margin-bottom: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.welcome-text h3 {
+  font-size: 20px;
+  font-weight: 800;
+  margin: 0 0 8px 0;
+  color: #FFFFFF;
+}
+
+.welcome-text p {
+  color: var(--odc-text-secondary);
+  margin: 0;
+  font-size: 14px;
+  max-width: 650px;
+  line-height: 1.5;
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 12px;
+}
+
+/* ----------------------------------------------------------------------------
+   3. COMPOSANT FORMULAIRE MEMBRE (MEMBERFORM.JSX)
+   ---------------------------------------------------------------------------- */
+.member-form-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 24px;
+  margin-bottom: 32px;
+  box-shadow: var(--odc-shadow-sm);
+}
+
+.member-form-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--odc-border);
+}
+
+.member-form-icon {
+  width: 42px;
+  height: 42px;
+  background-color: var(--odc-orange-subtle);
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.member-form-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 4px 0;
+  color: var(--odc-text-main);
+}
+
+.member-form-subtitle {
+  font-size: 13px;
+  color: var(--odc-text-secondary);
+  margin: 0;
+}
+
+.member-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.form-group-full {
+  grid-column: 1 / -1;
+}
+
+.required-star {
+  color: var(--odc-orange);
+  font-weight: bold;
+}
+
+.form-select {
+  width: 100%;
+  background-color: var(--odc-bg-input);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-md);
+  color: var(--odc-text-main);
+  padding: 12px 14px;
+  font-size: 14px;
+  outline: none;
+  transition: var(--odc-transition-fast);
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FF7900' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
+}
+
+.form-select:focus {
+  border-color: var(--odc-orange);
+  box-shadow: 0 0 0 3px var(--odc-orange-glow);
+}
+
+.form-helper {
+  font-size: 11px;
+  color: var(--odc-text-muted);
+  margin-top: 5px;
+  display: block;
+}
+
+.btn-submit-member {
+  padding: 12px 24px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Alertes de validation du formulaire */
+.form-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--odc-radius-md);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 20px;
+  animation: fadeIn 0.2s ease;
+}
+
+.form-alert-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #F87171;
+}
+
+.form-alert-success {
+  background-color: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34D399;
+}
+
+/* ----------------------------------------------------------------------------
+   4. GRILLE DES MEMBRES DU TROMBINOSCOPE (ANNUAIRE)
+   ---------------------------------------------------------------------------- */
+.members-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.members-section-title {
+  font-size: 20px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.member-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  position: relative;
+  transition: var(--odc-transition-normal);
+  box-shadow: var(--odc-shadow-sm);
+}
+
+.member-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--odc-border-hover);
+  box-shadow: var(--odc-shadow-md);
+}
+
+.member-avatar-wrap {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  margin-bottom: 14px;
+  background-color: #262626;
+  border: 2px solid var(--odc-orange);
+  box-shadow: 0 0 12px rgba(255, 121, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.member-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.member-avatar-placeholder {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--odc-orange);
+}
+
+.member-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--odc-text-main);
+  margin: 0 0 6px 0;
+}
+
+.member-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.badge-role {
+  background-color: var(--odc-orange-subtle);
+  color: var(--odc-orange);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 121, 0, 0.3);
+}
+
+.badge-promo {
+  background-color: rgba(59, 130, 246, 0.15);
+  color: #60A5FA;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.member-email {
+  font-size: 12px;
+  color: var(--odc-text-muted);
+  text-decoration: none;
+  transition: var(--odc-transition-fast);
+  word-break: break-all;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.member-email:hover {
+  color: var(--odc-orange);
+}
+
+/* ----------------------------------------------------------------------------
+   ACTIONS CARTE MEMBRE (MODIFIER ET SUPPRIMER)
+   ---------------------------------------------------------------------------- */
+.member-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--odc-border);
+}
+
+.btn-member-action {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--odc-radius-sm);
+  cursor: pointer;
+  transition: var(--odc-transition-fast);
+  text-align: center;
+  border: 1px solid transparent;
+}
+
+/* Bouton Modifier : style sobre, sombre et neutre */
+.btn-member-edit {
+  background-color: #262626;
+  color: var(--odc-text-main);
+  border-color: var(--odc-border);
+}
+
+.btn-member-edit:hover {
+  background-color: var(--odc-bg-surface-hover);
+  border-color: var(--odc-border-hover);
+  color: #FFFFFF;
+}
+
+/* Bouton Supprimer : style danger rouge distinctif */
+.btn-member-delete {
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.btn-member-delete:hover {
+  background-color: #DC2626;
+  color: #FFFFFF;
+  border-color: #DC2626;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.4);
+}
+
+.members-empty {
+  text-align: center;
+  padding: 48px 24px;
+  background-color: var(--odc-bg-surface);
+  border: 1px dashed var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  color: var(--odc-text-muted);
+}
+
+.members-empty h4 {
+  color: var(--odc-text-main);
+  margin: 12px 0 4px 0;
+  font-size: 16px;
+}
+
+/* ----------------------------------------------------------------------------
+   5. RESPONSIVITÉ MOBILE AVANCÉE (< 768px)
+   ----------------------------------------------------------------------------
+   Sur smartphone et tablette étroite :
+   - La Sidebar verticale se convertit en barre de navigation horizontale en haut.
+   - La grille des membres passe strictement à 1 seule colonne pleine largeur.
+   - Les cartes KPI et formulaires s'empilent verticalement pour une lisibilité optimale.
+*/
+@media (max-width: 768px) {
+  /* Conteneur principal empilé verticalement */
+  .app-shell {
+    flex-direction: column;
+  }
+
+  /* La Sidebar devient une barre de navigation horizontale compacte en haut de l'écran */
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: sticky;
+    top: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--odc-border);
+    padding: 12px 14px;
+    background-color: rgba(22, 22, 22, 0.96);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+  }
+
+  /* En-tête de marque réduit en hauteur */
+  .sidebar-brand {
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    justify-content: center;
+  }
+
+  /* Masque le titre de section pour gagner de l'espace vertical */
+  .sidebar-nav-title {
+    display: none;
+  }
+
+  /* Menu de navigation en ligne horizontale fluide */
+  .sidebar-nav {
+    flex-direction: row;
+    gap: 8px;
+    width: 100%;
+  }
+
+  /* Boutons de navigation adaptés au format tactile mobile */
+  .sidebar-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 8px;
+    font-size: 12px;
+    justify-content: center;
+    text-align: center;
+    border-radius: var(--odc-radius-sm);
+  }
+
+  .sidebar-icon {
+    display: none; /* Masqué sur mobile pour laisser place au texte net */
+  }
+
+  .sidebar-badge {
+    display: none; /* Masqué pour ne pas encombrer les boutons étroits */
+  }
+
+  /* Masque le statut serveur du bas pour alléger la barre mobile */
+  .sidebar-footer {
+    display: none;
+  }
+
+  /* Zone principale de contenu avec marges réduites */
+  .main-viewport {
+    padding: 16px 12px 40px;
+  }
+
+  /* Grille des membres : 1 SEULE COLONNE STRICTE SUR MOBILE */
+  .members-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px;
+  }
+
+  /* Grille des cartes KPI : 1 seule colonne */
+  .kpi-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px;
+  }
+
+  /* Formulaire de saisie membre : 1 seule colonne */
+  .member-form-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+
 
 .modal-title-wrap {
   display: flex;
@@ -1727,5 +2449,695 @@ body {
   .toast {
     min-width: unset;
     width: 100%;
+  }
+}
+
+/* ==============================================================================
+   NOUVELLE ARCHITECTURE TABLEAU DE BORD : SIDEBAR, ONGLETS & MODULE MEMBRES
+   Styles commentés et pédagogiques pour le thème sombre ODC Campus
+   ============================================================================== */
+
+/* ----------------------------------------------------------------------------
+   1. STRUCTURE GLOBALE : CONTENEUR SHELL (SIDEBAR À GAUCHE + VUE À DROITE)
+   ---------------------------------------------------------------------------- */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--odc-bg-page);
+  color: var(--odc-text-main);
+  position: relative;
+}
+
+/* La Sidebar (menu latéral gauche fixe et vertical) */
+.sidebar {
+  width: 270px;
+  background-color: #161616;
+  border-right: 1px solid var(--odc-border);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 50;
+  flex-shrink: 0;
+  padding: 24px 16px;
+  box-sizing: border-box;
+}
+
+/* En-tête de la Sidebar avec Logo Orange */
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--odc-border);
+  margin-bottom: 24px;
+}
+
+.sidebar-logo {
+  width: 42px;
+  height: 42px;
+  background: linear-gradient(135deg, var(--odc-orange) 0%, #D85D00 100%);
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  color: #FFFFFF;
+  box-shadow: var(--odc-shadow-orange);
+}
+
+.sidebar-title-group h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--odc-text-main);
+}
+
+.sidebar-title-group span {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: var(--odc-orange);
+  text-transform: uppercase;
+}
+
+/* Section de navigation dans la Sidebar */
+.sidebar-nav-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--odc-text-muted);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  margin-bottom: 12px;
+  padding-left: 8px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+/* Boutons de menu de la Sidebar */
+.sidebar-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--odc-radius-md);
+  color: var(--odc-text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--odc-transition-normal);
+  text-align: left;
+  width: 100%;
+}
+
+.sidebar-btn:hover {
+  background-color: var(--odc-bg-surface-hover);
+  color: var(--odc-text-main);
+  border-color: var(--odc-border-hover);
+}
+
+/* État actif du bouton sélectionné (activeTab) */
+.sidebar-btn.active {
+  background-color: var(--odc-orange-subtle);
+  color: #FFFFFF;
+  border-color: rgba(255, 121, 0, 0.4);
+  box-shadow: 0 0 15px rgba(255, 121, 0, 0.15);
+}
+
+.sidebar-btn.active .sidebar-icon {
+  color: var(--odc-orange);
+}
+
+.sidebar-icon {
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-label {
+  flex: 1;
+}
+
+.sidebar-badge {
+  background-color: #262626;
+  color: var(--odc-orange);
+  padding: 2px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sidebar-btn.active .sidebar-badge {
+  background-color: var(--odc-orange);
+  color: #FFFFFF;
+}
+
+/* Bas de la Sidebar (statut de santé du backend) */
+.sidebar-footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--odc-border);
+}
+
+/* Zone de contenu principal (droite) */
+.main-viewport {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 1200px;
+  padding: 28px 32px 48px;
+}
+
+/* ----------------------------------------------------------------------------
+   2. VUE TABLEAU DE BORD (DASHBOARD AVEC CARTES KPI)
+   ---------------------------------------------------------------------------- */
+.dashboard-overview-header {
+  margin-bottom: 28px;
+}
+
+.dashboard-overview-header h2 {
+  font-size: 24px;
+  font-weight: 800;
+  margin: 0 0 6px 0;
+}
+
+.dashboard-overview-header p {
+  color: var(--odc-text-secondary);
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Grille de cartes KPI */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.kpi-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: var(--odc-shadow-sm);
+  transition: var(--odc-transition-normal);
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--odc-border-hover);
+  box-shadow: var(--odc-shadow-md);
+}
+
+.kpi-icon-box {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.kpi-orange { background: rgba(255, 121, 0, 0.15); color: var(--odc-orange); }
+.kpi-blue   { background: rgba(59, 130, 246, 0.15); color: #3B82F6; }
+.kpi-green  { background: rgba(16, 185, 129, 0.15); color: #10B981; }
+.kpi-purple { background: rgba(168, 85, 247, 0.15); color: #A855F7; }
+
+.kpi-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--odc-text-main);
+  line-height: 1.1;
+  margin-bottom: 4px;
+}
+
+.kpi-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--odc-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.kpi-subtext {
+  font-size: 12px;
+  color: var(--odc-text-muted);
+  margin-top: 4px;
+}
+
+/* Section de bienvenue & raccourcis du dashboard */
+.dashboard-welcome-banner {
+  background: linear-gradient(135deg, rgba(255, 121, 0, 0.15) 0%, rgba(30, 30, 30, 0.8) 100%);
+  border: 1px solid rgba(255, 121, 0, 0.3);
+  border-radius: var(--odc-radius-lg);
+  padding: 28px;
+  margin-bottom: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.welcome-text h3 {
+  font-size: 20px;
+  font-weight: 800;
+  margin: 0 0 8px 0;
+  color: #FFFFFF;
+}
+
+.welcome-text p {
+  color: var(--odc-text-secondary);
+  margin: 0;
+  font-size: 14px;
+  max-width: 650px;
+  line-height: 1.5;
+}
+
+.welcome-actions {
+  display: flex;
+  gap: 12px;
+}
+
+/* ----------------------------------------------------------------------------
+   3. COMPOSANT FORMULAIRE MEMBRE (MEMBERFORM.JSX)
+   ---------------------------------------------------------------------------- */
+.member-form-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 24px;
+  margin-bottom: 32px;
+  box-shadow: var(--odc-shadow-sm);
+}
+
+.member-form-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--odc-border);
+}
+
+.member-form-icon {
+  width: 42px;
+  height: 42px;
+  background-color: var(--odc-orange-subtle);
+  border-radius: var(--odc-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.member-form-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin: 0 0 4px 0;
+  color: var(--odc-text-main);
+}
+
+.member-form-subtitle {
+  font-size: 13px;
+  color: var(--odc-text-secondary);
+  margin: 0;
+}
+
+.member-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16px;
+}
+
+.form-group-full {
+  grid-column: 1 / -1;
+}
+
+.required-star {
+  color: var(--odc-orange);
+  font-weight: bold;
+}
+
+.form-select {
+  width: 100%;
+  background-color: var(--odc-bg-input);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-md);
+  color: var(--odc-text-main);
+  padding: 12px 14px;
+  font-size: 14px;
+  outline: none;
+  transition: var(--odc-transition-fast);
+  appearance: none;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23FF7900' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
+}
+
+.form-select:focus {
+  border-color: var(--odc-orange);
+  box-shadow: 0 0 0 3px var(--odc-orange-glow);
+}
+
+.form-helper {
+  font-size: 11px;
+  color: var(--odc-text-muted);
+  margin-top: 5px;
+  display: block;
+}
+
+.btn-submit-member {
+  padding: 12px 24px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* Alertes de validation du formulaire */
+.form-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--odc-radius-md);
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 20px;
+  animation: fadeIn 0.2s ease;
+}
+
+.form-alert-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #F87171;
+}
+
+.form-alert-success {
+  background-color: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34D399;
+}
+
+/* ----------------------------------------------------------------------------
+   4. GRILLE DES MEMBRES DU TROMBINOSCOPE (ANNUAIRE)
+   ---------------------------------------------------------------------------- */
+.members-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.members-section-title {
+  font-size: 20px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.members-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.member-card {
+  background-color: var(--odc-bg-surface);
+  border: 1px solid var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  position: relative;
+  transition: var(--odc-transition-normal);
+  box-shadow: var(--odc-shadow-sm);
+}
+
+.member-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--odc-border-hover);
+  box-shadow: var(--odc-shadow-md);
+}
+
+.member-avatar-wrap {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  margin-bottom: 14px;
+  background-color: #262626;
+  border: 2px solid var(--odc-orange);
+  box-shadow: 0 0 12px rgba(255, 121, 0, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.member-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.member-avatar-placeholder {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--odc-orange);
+}
+
+.member-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--odc-text-main);
+  margin: 0 0 6px 0;
+}
+
+.member-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.badge-role {
+  background-color: var(--odc-orange-subtle);
+  color: var(--odc-orange);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 121, 0, 0.3);
+}
+
+.badge-promo {
+  background-color: rgba(59, 130, 246, 0.15);
+  color: #60A5FA;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.member-email {
+  font-size: 12px;
+  color: var(--odc-text-muted);
+  text-decoration: none;
+  transition: var(--odc-transition-fast);
+  word-break: break-all;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.member-email:hover {
+  color: var(--odc-orange);
+}
+
+/* ----------------------------------------------------------------------------
+   ACTIONS CARTE MEMBRE (MODIFIER ET SUPPRIMER)
+   ---------------------------------------------------------------------------- */
+.member-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--odc-border);
+}
+
+.btn-member-action {
+  flex: 1;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: var(--odc-radius-sm);
+  cursor: pointer;
+  transition: var(--odc-transition-fast);
+  text-align: center;
+  border: 1px solid transparent;
+}
+
+/* Bouton Modifier : style sobre, sombre et neutre */
+.btn-member-edit {
+  background-color: #262626;
+  color: var(--odc-text-main);
+  border-color: var(--odc-border);
+}
+
+.btn-member-edit:hover {
+  background-color: var(--odc-bg-surface-hover);
+  border-color: var(--odc-border-hover);
+  color: #FFFFFF;
+}
+
+/* Bouton Supprimer : style danger rouge distinctif */
+.btn-member-delete {
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #EF4444;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.btn-member-delete:hover {
+  background-color: #DC2626;
+  color: #FFFFFF;
+  border-color: #DC2626;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.4);
+}
+
+.members-empty {
+  text-align: center;
+  padding: 48px 24px;
+  background-color: var(--odc-bg-surface);
+  border: 1px dashed var(--odc-border);
+  border-radius: var(--odc-radius-lg);
+  color: var(--odc-text-muted);
+}
+
+.members-empty h4 {
+  color: var(--odc-text-main);
+  margin: 12px 0 4px 0;
+  font-size: 16px;
+}
+
+/* ----------------------------------------------------------------------------
+   5. RESPONSIVITÉ MOBILE AVANCÉE (< 768px)
+   ----------------------------------------------------------------------------
+   Sur smartphone et tablette étroite :
+   - La Sidebar verticale se convertit en barre de navigation horizontale en haut.
+   - La grille des membres passe strictement à 1 seule colonne pleine largeur.
+   - Les cartes KPI et formulaires s'empilent verticalement pour une lisibilité optimale.
+*/
+@media (max-width: 768px) {
+  /* Conteneur principal empilé verticalement */
+  .app-shell {
+    flex-direction: column;
+  }
+
+  /* La Sidebar devient une barre de navigation horizontale compacte en haut de l'écran */
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: sticky;
+    top: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--odc-border);
+    padding: 12px 14px;
+    background-color: rgba(22, 22, 22, 0.96);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+  }
+
+  /* En-tête de marque réduit en hauteur */
+  .sidebar-brand {
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    justify-content: center;
+  }
+
+  /* Masque le titre de section pour gagner de l'espace vertical */
+  .sidebar-nav-title {
+    display: none;
+  }
+
+  /* Menu de navigation en ligne horizontale fluide */
+  .sidebar-nav {
+    flex-direction: row;
+    gap: 8px;
+    width: 100%;
+  }
+
+  /* Boutons de navigation adaptés au format tactile mobile */
+  .sidebar-btn {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 8px;
+    font-size: 12px;
+    justify-content: center;
+    text-align: center;
+    border-radius: var(--odc-radius-sm);
+  }
+
+  .sidebar-icon {
+    display: none; /* Masqué sur mobile pour laisser place au texte net */
+  }
+
+  .sidebar-badge {
+    display: none; /* Masqué pour ne pas encombrer les boutons étroits */
+  }
+
+  /* Masque le statut serveur du bas pour alléger la barre mobile */
+  .sidebar-footer {
+    display: none;
+  }
+
+  /* Zone principale de contenu avec marges réduites */
+  .main-viewport {
+    padding: 16px 12px 40px;
+  }
+
+  /* Grille des membres : 1 SEULE COLONNE STRICTE SUR MOBILE */
+  .members-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px;
+  }
+
+  /* Grille des cartes KPI : 1 seule colonne */
+  .kpi-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px;
+  }
+
+  /* Formulaire de saisie membre : 1 seule colonne */
+  .member-form-grid {
+    grid-template-columns: 1fr !important;
   }
 }

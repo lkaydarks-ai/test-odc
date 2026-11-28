@@ -1,0 +1,634 @@
+===== config-server/backend/package.json =====
+{
+  "name": "config-server",
+  "version": "0.0.1",
+  "description": "",
+  "author": "",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "nest build",
+    "deploy": "nest deploy",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "lint": "oxlint --type-aware src/ test/",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --watch",
+    "test:cov": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --coverage",
+    "test:debug": "node --inspect-brk --experimental-vm-modules -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
+    "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.0.1",
+    "@nestjs/core": "^12.0.1",
+    "@nestjs/mapped-types": "^12.0.1",
+    "@nestjs/mongoose": "^12.0.0",
+    "@nestjs/passport": "^12.0.2",
+    "@nestjs/platform-express": "^12.3.2",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "jose": "^6.2.18",
+    "jwks-rsa": "^4.1.0",
+    "mongoose": "^9.11.4",
+    "multer": "^2.5.0",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^12.0.0",
+    "@nestjs/mau": "^0.2.6",
+    "@nestjs/schematics": "^12.0.0",
+    "@nestjs/testing": "^12.0.1",
+    "@types/express": "^5.0.0",
+    "@types/jest": "^30.0.0",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^24.0.0",
+    "@types/passport-jwt": "^4.0.2",
+    "@types/supertest": "^7.0.0",
+    "jest": "^30.0.0",
+    "oxlint": "^1.58.0",
+    "oxlint-tsgolint": "^7.0.2001",
+    "prettier": "^3.4.2",
+    "source-map-support": "^0.5.21",
+    "supertest": "^7.0.0",
+    "ts-jest": "^29.4.0",
+    "ts-loader": "^9.5.2",
+    "ts-node": "^10.9.2",
+    "tsconfig-paths": "^4.2.0",
+    "typescript": "^6.0.2"
+  }
+}
+
+===== config-server/backend/.env.example =====
+# ==============================================================================
+# Variables d'environnement pour l'API Backend NestJS (Config Server)
+# Copier ce fichier sous le nom .env pour vos configurations locales spécifiques.
+# ATTENTION : Ne jamais committer de vrais mots de passe ou clés dans .env !
+# ==============================================================================
+
+# Port d'écoute du serveur HTTP (défaut : 3000)
+PORT=3000
+
+# URL de connexion à la base de données MongoDB
+MONGODB_URI=mongodb://127.0.0.1:27017/config-server
+
+# Environnement d'exécution (development, production, test)
+NODE_ENV=development
+
+===== config-server/backend/src/main.ts =====
+/**
+ * Point d'entrée principal de l'API Config Server (NestJS).
+ * Ce fichier initialise le serveur HTTP, configure la sécurité CORS
+ * et active la validation automatique des requêtes entrantes.
+ */
+
+import { NestFactory } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import { AppModule } from './app.module';
+
+async function bootstrap() {
+  // 1. Instanciation de l'application NestJS à partir du module racine
+  const app = await NestFactory.create(AppModule);
+
+  // 2. Configuration CORS (Cross-Origin Resource Sharing)
+  // Permet aux applications clientes (Back Office Vite sur port 5173, etc.) d'appeler l'API
+  app.enableCors({
+    origin: /^http:\/\/localhost:\d+$/,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+  });
+
+  // 3. Validation globale des données entrantes (DTOs)
+  // Rejette automatiquement les requêtes dont les champs sont invalides ou non autorisés
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true, // Supprime silencieusement les champs non déclarés dans les DTOs
+      forbidNonWhitelisted: true, // Déclenche une erreur 400 Bad Request si un champ inconnu est envoyé
+      transform: true, // Convertit automatiquement les charges utiles aux types attendus
+    }),
+  );
+
+  // 4. Démarrage de l'écoute sur le port spécifié (port 3000 par défaut)
+  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  await app.listen(port);
+  console.log(`Serveur ODC Config démarré avec succès sur http://localhost:${port}`);
+}
+
+void bootstrap();
+
+
+===== config-server/backend/src/app.module.ts =====
+/**
+ * Module racine de l'application NestJS.
+ * Il orchestre la connexion à la base de données MongoDB et enregistre
+ * les modules métiers : Configurations (gestion des clés/valeurs) et Uploads (gestion des fichiers médias).
+ */
+
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigurationsModule } from './configurations/configurations.module';
+import { UploadsModule } from './uploads/uploads.module';
+import { MembersModule } from './members/members.module'; // <-- L'import manquant
+
+
+@Module({
+  imports: [
+    // Connexion à MongoDB : utilise la variable d'environnement MONGODB_URI si disponible,
+    // sinon se connecte à l'instance MongoDB locale par défaut sur le port 27017.
+    MongooseModule.forRoot(
+      process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/config-server',
+    ),
+
+    // Module responsable du stockage et de la distribution des configurations dynamiques
+    ConfigurationsModule,
+
+    // Module responsable de la réception et du service des fichiers médias (photos de profil, bannières)
+    UploadsModule,
+
+    // Module responsable de la gestion des membres du trombinoscope
+    MembersModule,
+  ],
+})
+export class AppModule {}
+
+===== config-server/backend/src/members/members.module.ts =====
+import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { MembersController } from './members.controller';
+import { MembersService } from './members.service';
+import { Member, MemberSchema } from './schemas/member.schemas';
+@Module({
+  imports: [
+    MongooseModule.forFeature([{ name: Member.name, schema: MemberSchema }]),
+  ],
+  controllers: [MembersController],
+  providers: [MembersService],
+})
+export class MembersModule {}
+
+
+===== config-server/backend/src/members/members.controller.ts =====
+import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { MembersService } from './members.service';
+import { CreateMemberDto } from './dto/create-member.dto';
+import { UpdateMemberDto } from './dto/update-member.dto';
+
+@Controller('members')
+export class MembersController {
+  constructor(private readonly service: MembersService) {}
+
+  // Route : POST /members (Utilisée par ton Back Office Admin pour créer un membre)
+  @Post()
+  create(@Body() dto: CreateMemberDto) {
+    return this.service.create(dto);
+  }
+
+  // Route : GET /members (Utilisée par le trombinoscope pour afficher la liste)
+  @Get()
+  findAll() {
+    return this.service.findAll();
+  }
+
+  // Route : PATCH /members/:id (Pour modifier partiellement les infos d'un membre)
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() dto: UpdateMemberDto) {
+    return this.service.update(id, dto);
+  }
+
+  // Route : DELETE /members/:id (Pour supprimer un membre par son identifiant MongoDB)
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.service.remove(id);
+  }
+}
+===== config-server/backend/src/members/members.service.ts =====
+import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { Member, MemberDocument } from './schemas/member.schemas';
+import { CreateMemberDto } from './dto/create-member.dto';
+import { UpdateMemberDto } from './dto/update-member.dto';
+
+@Injectable()
+export class MembersService {
+  constructor(
+    @InjectModel(Member.name) private readonly memberModel: Model<MemberDocument>,
+  ) {}
+
+  // Ajouter un membre au trombinoscope
+  async create(dto: CreateMemberDto) {
+    try {
+      return await this.memberModel.create(dto);
+    } catch (error: any) {
+      if (error?.code === 11000) {
+        throw new ConflictException(`Un membre avec l'email "${dto.email}" existe déjà.`);
+      }
+      throw error;
+    }
+  }
+
+  // Récupérer tous les membres (pour l'application React)
+  async findAll() {
+    return this.memberModel.find().sort({ lastName: 1 }).lean().exec();
+  }
+  
+  /**
+   * Mettre à jour un membre existant.
+   * - findByIdAndUpdate cherche le document par son _id MongoDB et applique les modifications.
+   * - L'option { new: true } indique à Mongoose de renvoyer le document mis à jour (et non l'ancien).
+   * - Si le membre n'existe pas en base, on lève une NotFoundException (code HTTP 404).
+   */
+  async update(id: string, dto: UpdateMemberDto) {
+    const updated = await this.memberModel
+      .findByIdAndUpdate(id, dto, { new: true })
+      .exec();
+
+    if (!updated) {
+      throw new NotFoundException(`Le membre avec l'identifiant "${id}" n'existe pas.`);
+    }
+
+    return updated;
+  }
+
+  /**
+   * Supprimer définitivement un membre par son identifiant MongoDB.
+   * - findByIdAndDelete supprime le document correspondant.
+   * - Si le membre n'existe pas, on lève une NotFoundException (code HTTP 404).
+   */
+  async remove(id: string) {
+    const deleted = await this.memberModel.findByIdAndDelete(id).exec();
+
+    if (!deleted) {
+      throw new NotFoundException(`Le membre avec l'identifiant "${id}" n'existe pas.`);
+    }
+
+    return { message: 'Membre supprimé avec succès.', id };
+  }
+}
+===== config-server/backend/src/members/schemas/member.schemas.ts =====
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type MemberDocument = HydratedDocument<Member>;
+
+@Schema({ timestamps: true })
+export class Member {
+  @Prop({ required: true, trim: true })
+  firstName: string;
+
+  @Prop({ required: true, trim: true })
+  lastName: string;
+
+  @Prop({ required: true, trim: true })
+  role: string; // ex: "Apprenant", "Encadrant", "Coach"
+
+  @Prop({ required: true, trim: true })
+  promo: string; // ex: "DevOps 2026"
+
+  // L'URL de la photo qui vient de ton endpoint /uploads
+  @Prop({ required: false, trim: true })
+  avatarUrl?: string;
+
+  // Email pour identifier l'apprenant
+  @Prop({ required: true, unique: true, trim: true })
+  email: string;
+
+  @Prop({ default: true })
+  isActive: boolean;
+}
+
+export const MemberSchema = SchemaFactory.createForClass(Member);
+===== config-server/backend/src/members/dto/create-member.dto.ts =====
+import { IsEmail, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+
+export class CreateMemberDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Le prénom est obligatoire' })
+  firstName: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Le nom est obligatoire' })
+  lastName: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Le rôle est obligatoire' })
+  role: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'La promotion est obligatoire' })
+  promo: string;
+
+  @IsEmail({}, { message: 'L\'adresse email doit être valide' })
+  @IsNotEmpty()
+  email: string;
+
+  // L'URL de l'image est optionnelle (si on ajoute la personne avant sa photo)
+  @IsString()
+  @IsOptional()
+  avatarUrl?: string;
+}
+===== config-server/backend/src/members/dto/update-member.dto.ts =====
+/**
+ * DTO (Data Transfer Object) pour la mise à jour d'un membre.
+ * 
+ * Qu'est-ce que PartialType ?
+ * PartialType prend toutes les propriétés de CreateMemberDto et les rend optionnelles.
+ * Cela signifie que pour modifier un membre, le client (le front-end) n'a pas besoin de
+ * renvoyer toutes les informations : il envoie uniquement les champs qu'il souhaite modifier
+ * (par exemple seulement le rôle ou l'email).
+ */
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateMemberDto } from './create-member.dto';
+
+export class UpdateMemberDto extends PartialType(CreateMemberDto) {}
+
+===== config-server/backend/src/configurations/configurations.controller.ts =====
+/**
+ * Contrôleur REST pour la gestion des configurations de l'écosystème ODC Campus.
+ * Expose les endpoints CRUD permettant au Back Office de modifier les paramètres
+ * et à la Super App Flutter de les consommer dynamiquement.
+ */
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { ConfigurationsService } from './configurations.service';
+import { CreateConfigurationDto } from './dto/create-configuration.dto';
+import { UpdateConfigurationDto } from './dto/update-configuration.dto';
+
+@Controller('configurations')
+export class ConfigurationsController {
+  constructor(private readonly service: ConfigurationsService) {}
+
+  /**
+   * Crée une nouvelle configuration dans MongoDB.
+   * Route : POST /configurations
+   * Exemple de payload : { key: "app.services", value: { services: [...] } }
+   */
+  @Post()
+  create(@Body() dto: CreateConfigurationDto) {
+    return this.service.create(dto);
+  }
+
+  /**
+   * Récupère la liste intégrale des configurations existantes.
+   * Route : GET /configurations
+   * Utilisé par le Back Office pour afficher l'ensemble des éléments configurables.
+   */
+  @Get()
+  findAll() {
+    return this.service.findAll();
+  }
+
+  /**
+   * Récupère une configuration précise selon sa clé unique.
+   * Route : GET /configurations/:key
+   * Exemple : GET /configurations/app.services (utilisé par la Super App Flutter au démarrage)
+   */
+  @Get(':key')
+  findOne(@Param('key') key: string) {
+    return this.service.findOneByKey(key);
+  }
+
+  /**
+   * Met à jour partiellement la valeur ou le statut d'une configuration existante.
+   * Route : PATCH /configurations/:key
+   * Exemple : PATCH /configurations/app.services (utilisé par le Back Office après ajout/modification de service)
+   */
+  @Patch(':key')
+  update(@Param('key') key: string, @Body() dto: UpdateConfigurationDto) {
+    return this.service.updateByKey(key, dto);
+  }
+
+  /**
+   * Supprime définitivement une configuration par sa clé unique.
+   * Route : DELETE /configurations/:key
+   */
+  @Delete(':key')
+  remove(@Param('key') key: string) {
+    return this.service.deleteByKey(key);
+  }
+}
+
+===== config-server/backend/src/configurations/configurations.service.ts =====
+/**
+ * Service métier pour la gestion des configurations en base de données MongoDB.
+ * Assure les opérations de création, lecture, mise à jour et suppression,
+ * en gérant l'unicité des clés et les cas d'erreur (404 Not Found, 409 Conflict).
+ */
+
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { Config, ConfigDocument } from './schemas/config.schema';
+import { CreateConfigurationDto } from './dto/create-configuration.dto';
+import { UpdateConfigurationDto } from './dto/update-configuration.dto';
+
+@Injectable()
+export class ConfigurationsService {
+  constructor(
+    // Injection du modèle Mongoose associé à la collection "configs"
+    @InjectModel(Config.name) private readonly configModel: Model<ConfigDocument>,
+  ) {}
+
+  /**
+   * Crée une nouvelle configuration en base.
+   * Lève une exception 409 Conflict si la clé demandée est déjà utilisée.
+   */
+  async create(dto: CreateConfigurationDto) {
+    try {
+      return await this.configModel.create(dto);
+    } catch (error: any) {
+      // Le code d'erreur MongoDB 11000 signale la violation d'un index unique (sur le champ "key")
+      if (error?.code === 11000) {
+        throw new ConflictException(`La clé "${dto.key}" existe déjà.`);
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Renvoie la liste de toutes les configurations, ordonnées de la plus récente à la plus ancienne.
+   * L'option .lean() allège la mémoire en retournant des objets JavaScript simples plutôt que des documents Mongoose.
+   */
+  async findAll() {
+    return this.configModel.find().sort({ createdAt: -1 }).lean().exec();
+  }
+
+  /**
+   * Recherche une configuration à partir de sa clé unique.
+   * Lève une exception 404 Not Found si aucun document ne correspond.
+   */
+  async findOneByKey(key: string) {
+    const config = await this.configModel.findOne({ key }).lean().exec();
+    if (!config) {
+      throw new NotFoundException(`Configuration avec la clé "${key}" introuvable.`);
+    }
+    return config;
+  }
+
+  /**
+   * Met à jour la valeur (JSON) ou le statut d'une configuration existante.
+   * La clé reste immuable car elle sert d'identifiant stable dans les applications clientes.
+   */
+  async updateByKey(key: string, dto: UpdateConfigurationDto) {
+    const updated = await this.configModel
+      .findOneAndUpdate(
+        { key },
+        { $set: { ...dto } },
+        { new: true, runValidators: true }, // new: true renvoie l'objet après modification
+      )
+      .lean()
+      .exec();
+
+    if (!updated) {
+      throw new NotFoundException(`Configuration "${key}" introuvable.`);
+    }
+    return updated;
+  }
+
+  /**
+   * Supprime définitivement une configuration identifiée par sa clé.
+   * Lève une exception 404 Not Found si la clé n'existe pas en base.
+   */
+  async deleteByKey(key: string) {
+    const deleted = await this.configModel.findOneAndDelete({ key }).lean().exec();
+
+    if (!deleted) {
+      throw new NotFoundException(`Configuration "${key}" introuvable.`);
+    }
+    return deleted;
+  }
+}
+
+===== config-server/backend/src/uploads/uploads.controller.ts =====
+/**
+ * Contrôleur de gestion des médias (images du trombinoscope, avatars d'apprenants).
+ * Fournit deux points d'accès :
+ * 1. POST /uploads : Réceptionne un fichier image et le stocke sur le disque.
+ * 2. GET /uploads/:filename : Distribue le fichier binaire au client (navigateur ou application Flutter).
+ */
+
+import {
+  Controller,
+  Get,
+  Param,
+  Post,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { diskStorage } from 'multer';
+import { extname, join } from 'path';
+import type { Response } from 'express';
+
+@Controller('uploads')
+export class UploadsController {
+  /**
+   * Endpoint de téléversement d'image.
+   * Utilise Multer (diskStorage) pour enregistrer le fichier dans le dossier local ./uploads.
+   * Génère un nom de fichier unique basé sur le timestamp et un suffixe aléatoire pour éviter les collisions.
+   */
+  @Post()
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (
+          req: Express.Request,
+          file: Express.Multer.File,
+          callback: (error: Error | null, filename: string) => void,
+        ) => {
+          // Concatène un horodatage avec un nombre aléatoire pour assurer un nom de fichier unique
+          const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+          const extension = extname(file.originalname);
+          callback(null, `${uniqueSuffix}${extension}`);
+        },
+      }),
+    }),
+  )
+  uploadFile(@UploadedFile() file: Express.Multer.File) {
+    // Détermine le port d'écoute actuel
+    const port = process.env.PORT || '3000';
+    // Construit l'URL publique de téléchargement pour le client Flutter ou React
+    return {
+      message: 'Image uploadée avec succès',
+      filename: file.filename,
+      url: `http://localhost:${port}/uploads/${file.filename}`,
+    };
+  }
+
+  /**
+   * Endpoint de récupération d'image statique.
+   * Envoie le fichier binaire au client avec les en-têtes HTTP appropriés.
+   */
+  @Get(':filename')
+  getFile(@Param('filename') filename: string, @Res() res: Response) {
+    // Résout le chemin absolu du fichier dans le répertoire uploads du projet
+    const cheminFichier = join(process.cwd(), 'uploads', filename);
+    res.sendFile(cheminFichier);
+  }
+}
+
+===== odc_backoffice/package.json =====
+{
+  "name": "odc_backoffice",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "axios": "^1.21.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "oxlint": "^1.90.0",
+    "vite": "^8.3.6"
+  }
+}
+
+===== odc_backoffice/vite.config.js =====
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+})
+
+===== odc_backoffice/src/main.jsx =====
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.jsx'
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+

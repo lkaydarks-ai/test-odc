@@ -1,3 +1,12 @@
+// Charge les variables d'environnement depuis le fichier .env
+// DOIT être la toute première ligne exécutée pour que process.env soit disponible
+import 'dotenv/config';
+
+/**
+ * Point d'entrée principal de l'API Config Server (NestJS).
+ * ...
+ */
+
 /**
  * Point d'entrée principal de l'API Config Server (NestJS).
  * Ce fichier initialise le serveur HTTP, configure la sécurité CORS

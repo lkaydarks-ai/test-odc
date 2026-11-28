@@ -1,10 +1,12 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.jsx'
+// odc_backoffice/src/main.jsx
+import { createRoot } from 'react-dom/client';
+import './index.css';
+import App from './App.jsx';
+import { AuthProvider } from 'react-oidc-context';
+import { oidcConfig } from './auth/oidcConfig';
 
 createRoot(document.getElementById('root')).render(
-  <StrictMode>
+  <AuthProvider {...oidcConfig}>
     <App />
-  </StrictMode>,
-)
+  </AuthProvider>
+);

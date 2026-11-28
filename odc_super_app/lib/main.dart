@@ -951,8 +951,8 @@ class BanniereCarrousel extends StatefulWidget {
 }
 
 class _BanniereCarrouselState extends State<BanniereCarrousel> {
-  // Liste ordonnée des visuels de promotion du campus stockés dans les assets
-  static const List<String> _images = [
+  // Liste de secours des visuels locaux stockés dans les assets de l'application
+  static const List<String> _imagesLocales = [
     'assets/images/banner_novembre_1.jpeg',
     'assets/images/banner_student.jpeg',
     'assets/images/banner_student_3.jpeg',
@@ -963,7 +963,74 @@ class _BanniereCarrouselState extends State<BanniereCarrousel> {
     'assets/images/banner_novembre_2.jpeg',
   ];
 
+  // État des bannières récupérées dynamiquement depuis le backend NestJS
+  List<String> _bannieresEnLigne = [];
+  bool _chargement = true;
   int _indexCourant = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _chargerBannieres();
+  }
+
+  /// Récupère la liste des bannières distantes depuis l'API NestJS
+  Future<void> _chargerBannieres() async {
+    try {
+      final bannieres = await ServicesApi().fetchBanners();
+      if (!mounted) return;
+
+      setState(() {
+        _bannieresEnLigne = bannieres;
+        _chargement = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _bannieresEnLigne = [];
+        _chargement = false;
+      });
+    }
+  }
+
+  /// Construit le widget image selon le type de source :
+  /// - Image.network si l'adresse commence par 'http' (bannière dynamique ajoutée via le Back Office)
+  /// - Image.asset sinon (bannière locale intégrée aux assets)
+  Widget _construireImage(String cheminOuUrl) {
+    if (cheminOuUrl.startsWith('http://') || cheminOuUrl.startsWith('https://')) {
+      return Image.network(
+        cheminOuUrl,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+        loadingBuilder: (context, child, loadingProgress) {
+          if (loadingProgress == null) return child;
+          return Container(
+            color: AppColors.surface,
+            child: const Center(
+              child: CircularProgressIndicator(
+                color: AppColors.orange,
+                strokeWidth: 2,
+              ),
+            ),
+          );
+        },
+        errorBuilder: (context, error, stackTrace) {
+          // En cas d'erreur de chargement réseau, repli de sécurité sur une image locale
+          return Image.asset(
+            'assets/images/banner_novembre_1.jpeg',
+            fit: BoxFit.cover,
+            alignment: Alignment.center,
+          );
+        },
+      );
+    } else {
+      return Image.asset(
+        cheminOuUrl,
+        fit: BoxFit.cover,
+        alignment: Alignment.center,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -979,6 +1046,37 @@ class _BanniereCarrouselState extends State<BanniereCarrousel> {
 
         final double? hauteurImposee = widget.height;
 
+        // 1. État de chargement : on affiche un indicateur circulaire avec le thème ODC
+        if (_chargement) {
+          return SizedBox(
+            height: hauteurImposee,
+            child: AspectRatio(
+              aspectRatio: hauteurImposee == null ? ratioDynamique : 16 / 9,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.06),
+                  ),
+                ),
+                child: const Center(
+                  child: CircularProgressIndicator(
+                    color: AppColors.orange,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        // 2. Détermination de la liste des images à afficher :
+        // Si la liste en ligne n'est pas vide, on l'utilise en priorité.
+        // Sinon, on bascule de façon transparente sur les images locales par défaut.
+        final List<String> imagesAffichees = _bannieresEnLigne.isNotEmpty
+            ? _bannieresEnLigne
+            : _imagesLocales;
+
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -989,7 +1087,7 @@ class _BanniereCarrouselState extends State<BanniereCarrousel> {
                   height: hauteurImposee,
                   aspectRatio: hauteurImposee == null ? ratioDynamique : 16 / 9,
                   viewportFraction: 1.0,
-                  autoPlay: true,
+                  autoPlay: imagesAffichees.length > 1,
                   // Défilement automatique toutes les 3 secondes avec transition douce
                   autoPlayInterval: const Duration(seconds: 3),
                   autoPlayAnimationDuration: const Duration(milliseconds: 600),
@@ -998,38 +1096,35 @@ class _BanniereCarrouselState extends State<BanniereCarrousel> {
                     setState(() => _indexCourant = index);
                   },
                 ),
-                items: _images.map((chemin) {
+                items: imagesAffichees.map((cheminOuUrl) {
                   return SizedBox(
                     width: double.infinity,
-                    child: Image.asset(
-                      chemin,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.center,
-                    ),
+                    child: _construireImage(cheminOuUrl),
                   );
                 }).toList(),
               ),
             ),
             const SizedBox(height: 10),
             // Indicateurs de pagination (points) mettant en évidence la diapositive active
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(_images.length, (index) {
-                final estSelectionne = index == _indexCourant;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  width: estSelectionne ? 10 : 7,
-                  height: estSelectionne ? 10 : 7,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: estSelectionne
-                        ? AppColors.orange
-                        : AppColors.blanc.withValues(alpha: 0.45),
-                  ),
-                );
-              }),
-            ),
+            if (imagesAffichees.length > 1)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(imagesAffichees.length, (index) {
+                  final estSelectionne = index == (_indexCourant % imagesAffichees.length);
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    width: estSelectionne ? 10 : 7,
+                    height: estSelectionne ? 10 : 7,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: estSelectionne
+                          ? AppColors.orange
+                          : AppColors.blanc.withValues(alpha: 0.45),
+                    ),
+                  );
+                }),
+              ),
           ],
         );
       },
